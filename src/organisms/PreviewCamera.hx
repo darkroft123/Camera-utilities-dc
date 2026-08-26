@@ -24,11 +24,26 @@ import templates.EditorLayout;
 import utilities.Options;
 import utilities.CoolUtil;
 import openfl.Assets;
+import camera.utilities.DummyPlayState;
+import modding.scripts.Script;
+#if LUA_ALLOWED
+import modding.scripts.languages.LuaScript;
+#end
+#if HSCRIPT_ALLOWED
+import modding.scripts.languages.HScript;
+#end
+#if sys
+import sys.FileSystem;
+#end
 
 class PreviewCamera
 {
+	public var scripts:Map<String, Script> = new Map();
+	public var enableFullLua:Bool = false;
+
 	public var gameplayContainer:FlxGroup;
 	public var stage:StageGroup;
+	public var curStageName:String = "";
 	public var dad:Character;
 	public var boyfriend:Boyfriend;
 	public var gf:Character;
@@ -82,6 +97,9 @@ class PreviewCamera
 	var currentSingOffsetX:Float = 0.0;
 	var currentSingOffsetY:Float = 0.0;
 
+	public var chartEvents:Array<Array<Dynamic>> = [];
+	var lastEventIndex:Int = 0;
+
 	public function new(parent:ModchartEditor)
 	{
 		this.state = parent;
@@ -115,7 +133,8 @@ class PreviewCamera
 		gameplayContainer = new FlxGroup();
 		gameplayContainer.cameras = [previewCam];
 
-		stage = new StageGroup(PlayState.SONG.stage);
+		curStageName = PlayState.SONG.stage;
+		stage = new StageGroup(curStageName);
 		stage.cameras = [previewCam];
 		gameplayContainer.add(stage);
 
@@ -242,8 +261,47 @@ class PreviewCamera
 		previewCam.scroll.y = focusY - 720 * 0.5;
 		previewCam.zoom = stage.camZoom != 0 ? stage.camZoom : 1.0;
 
+		// Load Lua/HScript scripts
+		reloadScripts();
+
 		// Reposition strums to align correctly from startup
 		repositionStrums();
+
+		generateEvents();
+	}
+
+	function generateEvents():Void {
+		chartEvents = [];
+		lastEventIndex = 0;
+		var currentSong = PlayState.SONG;
+		var diff = PlayState.storyDifficultyStr;
+		if (diff != null) diff = diff.toLowerCase();
+		else diff = "normal";
+
+		if (currentSong != null) {
+			if (currentSong.events != null && currentSong.events.length > 0) {
+				for (e in currentSong.events) chartEvents.push(e);
+			}
+
+			var songEventPath = Paths.songEvents(currentSong.song.toLowerCase(), diff);
+			if (openfl.utils.Assets.exists(songEventPath)) {
+				var rawText = openfl.utils.Assets.getText(songEventPath);
+				var parsedJson:Dynamic = haxe.Json.parse(rawText);
+				
+				var parsedSong = game.SongLoader.parseLegacy(parsedJson, currentSong.song);
+				if (parsedSong != null && parsedSong.events != null) {
+					for (e in parsedSong.events) chartEvents.push(e);
+				}
+			}
+		}
+		
+		chartEvents.sort(function(a, b) {
+			var t1:Float = a[1];
+			var t2:Float = b[1];
+			if (t1 < t2) return -1;
+			if (t1 > t2) return 1;
+			return 0;
+		});
 	}
 
 	function generateNotes():Void
@@ -370,7 +428,87 @@ class PreviewCamera
 				unspawnNotes.push(n);
 			}
 		}
-		unspawnNotes.sort(function(a, b) return FlxSort.byValues(FlxSort.ASCENDING, a.strumTime, b.strumTime));
+		unspawnNotes.sort(function(a, b) return flixel.util.FlxSort.byValues(flixel.util.FlxSort.ASCENDING, a.strumTime, b.strumTime));
+
+		resetCharactersAndEvents();
+	}
+
+	public function triggerEvent(eventName:String, value1:String, value2:String):Void {
+		var eventStr = eventName.toLowerCase().trim();
+		switch(eventStr) {
+			case "change character":
+				var charType = value1.toLowerCase().trim();
+				var charName = value2.trim();
+				
+				var isDad = false;
+				var isBf = false;
+				var isGf = false;
+				
+				switch (charType) {
+					case "dad" | "opponent" | "player2" | "1":
+						isDad = true;
+					case "gf" | "girlfriend" | "player3" | "2":
+						isGf = true;
+					default:
+						isBf = true;
+				}
+				
+				if (isDad && dad.curCharacter != charName) {
+					var oldDad = dad;
+					dad = new Character(oldDad.x, oldDad.y, charName);
+					dad.cameras = [previewCam];
+					gameplayContainer.insert(gameplayContainer.members.indexOf(oldDad), dad);
+					gameplayContainer.remove(oldDad, true);
+					oldDad.destroy();
+				} else if (isBf && boyfriend.curCharacter != charName) {
+					var oldBf = boyfriend;
+					boyfriend = new Boyfriend(oldBf.x, oldBf.y, charName);
+					boyfriend.cameras = [previewCam];
+					gameplayContainer.insert(gameplayContainer.members.indexOf(oldBf), boyfriend);
+					gameplayContainer.remove(oldBf, true);
+					oldBf.destroy();
+				} else if (isGf && gf.curCharacter != charName) {
+					var oldGf = gf;
+					gf = new Character(oldGf.x, oldGf.y, charName);
+					gf.cameras = [previewCam];
+					gameplayContainer.insert(gameplayContainer.members.indexOf(oldGf), gf);
+					gameplayContainer.remove(oldGf, true);
+					oldGf.destroy();
+				}
+				stage.setCharOffsets(boyfriend, gf, dad);
+			
+			case "change stage":
+				var stageName = value1.trim();
+				if (stageName != curStageName) {
+					curStageName = stageName;
+					var oldStage = stage;
+					stage = new StageGroup(stageName);
+					stage.cameras = [previewCam];
+					gameplayContainer.insert(gameplayContainer.members.indexOf(oldStage), stage);
+					gameplayContainer.remove(oldStage, true);
+					oldStage.destroy();
+					stage.setCharOffsets(boyfriend, gf, dad);
+				}
+		}
+	}
+
+	public function resetCharactersAndEvents():Void {
+		var baseGf = PlayState.SONG.gf != null ? PlayState.SONG.gf : "gf";
+		var baseDad = PlayState.SONG.player2 != null ? PlayState.SONG.player2 : "dad";
+		var baseBf = PlayState.SONG.player1 != null ? PlayState.SONG.player1 : "bf";
+		var baseStage = PlayState.SONG.stage != null ? PlayState.SONG.stage : "stage";
+		
+		triggerEvent("change stage", baseStage, "");
+		triggerEvent("change character", "gf", baseGf);
+		triggerEvent("change character", "dad", baseDad);
+		triggerEvent("change character", "bf", baseBf);
+		
+		lastEventIndex = 0;
+		while(lastEventIndex < chartEvents.length && chartEvents[lastEventIndex][1] <= Conductor.songPosition) {
+			var event = chartEvents[lastEventIndex];
+			triggerEvent(Std.string(event[0]), Std.string(event[2]), Std.string(event[3]));
+			lastEventIndex++;
+		}
 	}
 
 	public function repositionStrums():Void
@@ -427,8 +565,96 @@ class PreviewCamera
 		}
 	}
 
+	public function reloadScripts():Void
+	{
+		for (script in scripts)
+		{
+			if (script != null) script.destroy();
+		}
+		scripts.clear();
+
+		var dummy = new DummyPlayState(this);
+		states.PlayState.boyfriend = this.boyfriend;
+		states.PlayState.dad = this.dad;
+		states.PlayState.gf = this.gf;
+
+		Reflect.setProperty(dummy, "camHUD", state.camHUD);
+		Reflect.setProperty(dummy, "camGame", this.previewCam);
+		Reflect.setProperty(dummy, "camOther", state.camOther);
+		Reflect.setProperty(dummy, "strumLine", new flixel.FlxSprite(0, 50));
+		
+		Reflect.setProperty(dummy, "scripts", this.scripts);
+
+		PlayState.instance = dummy;
+
+		var curSong = PlayState.SONG != null ? PlayState.SONG.song : "";
+		var foldersToCheck:Array<String> = [
+			'assets/data/scripts/global/',
+			'assets/data/scripts/local/',
+			'assets/data/song data/${curSong.toLowerCase()}/'
+		];
+		#if MODDING_ALLOWED
+		foldersToCheck.push('mods/${Options.getData("curMod")}/data/scripts/local/');
+		foldersToCheck.push('mods/${Options.getData("curMod")}/data/song data/${curSong.toLowerCase()}/');
+		var modHandler = Type.resolveClass("utilities.ModList");
+		if (modHandler != null) {
+			var activeMods = Reflect.callMethod(modHandler, Reflect.field(modHandler, "getActiveMods"), [null]);
+			if (activeMods != null) {
+				for (mod in (activeMods:Array<String>)) {
+					if (sys.FileSystem.exists('mods/$mod/data/scripts/global/')) {
+						foldersToCheck.push('mods/$mod/data/scripts/global/');
+					}
+				}
+			}
+		}
+		#end
+
+		for (folder in foldersToCheck)
+		{
+			if (sys.FileSystem.exists(folder))
+			{
+				for (file in sys.FileSystem.readDirectory(folder))
+				{
+					if (file.endsWith('.hx'))
+					{
+						#if HSCRIPT_ALLOWED
+						scripts.set('$folder$file', new HScript('$folder$file'));
+						#end
+					}
+					else if (file.endsWith('.lua'))
+					{
+						#if LUA_ALLOWED
+						scripts.set('$folder$file', new LuaScript('$folder$file'));
+						#end
+					}
+				}
+			}
+		}
+
+		for (script in scripts)
+		{
+			#if LUA_ALLOWED
+			if (Std.isOfType(script, LuaScript))
+				script.setup();
+			#end
+		}
+
+		callOnScripts('onCreate');
+		callOnScripts('onCreatePost');
+	}
+
+	public function callOnScripts(funcName:String, ?args:Array<Dynamic>):Void
+	{
+		for (script in scripts)
+		{
+			script.call(funcName, args);
+		}
+	}
+
 	public function update(elapsed:Float):Void
 	{
+		callOnScripts('onUpdate', [elapsed]);
+
 		if (firstFrame)
 		{
 			firstFrame = false;
@@ -485,8 +711,22 @@ class PreviewCamera
 
 		repositionStrums();
 
+		// Execute events
+		while (lastEventIndex < chartEvents.length && chartEvents[lastEventIndex][1] <= songPos) {
+			var event = chartEvents[lastEventIndex];
+			triggerEvent(Std.string(event[0]), Std.string(event[2]), Std.string(event[3]));
+			lastEventIndex++;
+		}
+
 		// Notes
 		updateNotes();
+
+		callOnScripts('onUpdatePost', [elapsed]);
+	}
+
+	public function stepHit():Void
+	{
+		callOnScripts('onStepHit');
 	}
 
 	function getCamTarget(char:Dynamic):Dynamic {
@@ -675,8 +915,12 @@ class PreviewCamera
 				var clipHeight = note.frameHeight * (1 - ((songPos - note.strumTime) / Conductor.stepCrochet));
 				if (clipHeight > 0 && note.frameHeight > 0 && note.frameWidth > 0)
 				{
-					if (downscroll) note.clipRect = new flixel.math.FlxRect(0, note.frameHeight - clipHeight, note.frameWidth, clipHeight);
-					else note.clipRect = new flixel.math.FlxRect(0, 0, note.frameWidth, clipHeight);
+					if (note.clipRect == null)
+						note.clipRect = new flixel.math.FlxRect(0, 0, note.frameWidth, clipHeight);
+					if (downscroll)
+						note.clipRect.set(0, note.frameHeight - clipHeight, note.frameWidth, clipHeight);
+					else
+						note.clipRect.set(0, 0, note.frameWidth, clipHeight);
 				}
 				else
 				{
@@ -714,6 +958,7 @@ class PreviewCamera
 
 	public function beatHit():Void
 	{
+		callOnScripts('onBeatHit');
 		if (stage != null) stage.beatHit();
 		danceChar(dad);
 		danceChar(boyfriend);

@@ -24,14 +24,43 @@ class ModifierTimeline extends FlxGroup
 	public var modifierBlocks:FlxTypedGroup<ModifierBlock>;
 	public var beatLabels:FlxTypedGroup<FlxText>;
 	public var gridLines:FlxTypedGroup<FlxSprite>;
+	public var eventFlags:FlxTypedGroup<FlxSprite>;
 
 	public var state:ModchartEditor;
 	var lastSongLen:Float = 0;
+
+	// Cached values to avoid recalculating every frame
+	private var lastScrollX:Float = -1;
+	private var lastZoomX:Float = -1;
+	private var lastGridW:Int = -1;
+
+	// Cached row index map: modifierRef -> rowIndex (rebuilt only when loadedModifiers changes)
+	private var rowIndexCache:Map<String, Int>;
+	private var lastModifiersRef:Array<Dynamic>;
+	private var lastModifiersLength:Int = -1;
+
+	// Cached rectangles for block drawing to avoid allocation each frame
+	private var _cachedBgRect:openfl.geom.Rectangle;
+	private var _cachedTopRect:openfl.geom.Rectangle;
+	private var _cachedBotRect:openfl.geom.Rectangle;
+	private var _cachedLeftRect:openfl.geom.Rectangle;
+	private var _cachedRightRect:openfl.geom.Rectangle;
 
 	public function new(state:ModchartEditor)
 	{
 		super();
 		this.state = state;
+
+		// Initialize cached rectangles
+		_cachedBgRect = new openfl.geom.Rectangle(0, 0, 0, 0);
+		_cachedTopRect = new openfl.geom.Rectangle(0, 0, 0, 1);
+		_cachedBotRect = new openfl.geom.Rectangle(0, 0, 0, 1);
+		_cachedLeftRect = new openfl.geom.Rectangle(0, 0, 1, 0);
+		_cachedRightRect = new openfl.geom.Rectangle(0, 0, 1, 0);
+
+		rowIndexCache = new Map<String, Int>();
+		lastModifiersRef = null;
+		lastModifiersLength = -1;
 
 		cameras = [state.camTimeline];
 
@@ -51,6 +80,9 @@ class ModifierTimeline extends FlxGroup
 		beatLabels = new FlxTypedGroup<FlxText>();
 		add(beatLabels);
 
+		eventFlags = new FlxTypedGroup<FlxSprite>();
+		add(eventFlags);
+
 		drawGrid();
 
 		// Cursor line
@@ -62,6 +94,21 @@ class ModifierTimeline extends FlxGroup
 
 		modifierBlocks = new FlxTypedGroup<ModifierBlock>();
 		add(modifierBlocks);
+	}
+
+	public function invalidateGrid():Void
+	{
+		lastScrollX = -1;
+		lastZoomX = -1;
+	}
+
+	private function rebuildRowIndexCache():Void
+	{
+		rowIndexCache.clear();
+		for (i in 0...state.loadedModifiers.length)
+		{
+			rowIndexCache.set(state.loadedModifiers[i].name, i);
+		}
 	}
 
 	public function drawGrid():Void
@@ -132,6 +179,38 @@ class ModifierTimeline extends FlxGroup
 				labelIndex++;
 			}
 		}
+
+		if (eventFlags != null) eventFlags.forEachAlive(function(spr:FlxSprite) { spr.visible = false; });
+		var flagIndex = 0;
+		if (state.editorPreview != null && state.editorPreview.chartEvents != null) {
+			var bpm = (game.Conductor.bpm > 0) ? game.Conductor.bpm : 120;
+			var crochet = (60 / bpm) * 1000;
+			for (event in state.editorPreview.chartEvents) {
+				var evBeat = event[1] / crochet;
+				if (evBeat >= startBeat && evBeat <= endBeat) {
+					var xPos = Std.int(evBeat * zoomX - scrollX);
+					if (xPos >= 0 && xPos < gridW) {
+						var spr:FlxSprite = null;
+						if (flagIndex >= eventFlags.length) {
+							spr = new FlxSprite(xPos, 0);
+							spr.makeGraphic(12, 14, FlxColor.TRANSPARENT, true);
+							var pixels = spr.pixels;
+							pixels.fillRect(new openfl.geom.Rectangle(0, 0, 2, 14), FlxColor.WHITE); // flagpole
+							pixels.fillRect(new openfl.geom.Rectangle(2, 0, 10, 8), 0xFFFF0044); // red flag
+							spr.scrollFactor.set(0, 1);
+							spr.cameras = [state.camTimeline];
+							eventFlags.add(spr);
+						} else {
+							spr = eventFlags.members[flagIndex];
+						}
+						spr.x = xPos;
+						spr.y = 4;
+						spr.visible = true;
+						flagIndex++;
+					}
+				}
+			}
+		}
 	}
 
 	override public function update(elapsed:Float):Void
@@ -140,15 +219,8 @@ class ModifierTimeline extends FlxGroup
 
 		var bpm = (Conductor.bpm > 0) ? Conductor.bpm : 120;
 		var crochet = (60 / bpm) * 1000;
-		
-		// Attempt to get noteOffset from backend or preferences
-		var noteOffset:Float = 0;
-		try {
-			var pref = Reflect.getProperty(Type.resolveClass("backend.ClientPrefs"), "data");
-			if (pref != null && Reflect.hasField(pref, "noteOffset")) noteOffset = Reflect.field(pref, "noteOffset");
-		} catch(e:Dynamic) {}
 
-		var curTime = Conductor.songPosition - noteOffset;
+		var curTime = Conductor.songPosition;
 		var curBeat = curTime / crochet;
 		var cursorTimelineX = curBeat * zoomX;
 		var gridW = EditorLayout.GRID_COL_W;
@@ -159,21 +231,28 @@ class ModifierTimeline extends FlxGroup
 		// Position cursor line
 		cursorLine.x = cursorTimelineX - scrollX - cursorLine.width / 2;
 
-		// Draw dynamic grid lines
-		drawGrid();
+		// Only redraw grid when scroll/zoom actually changed
+		if (scrollX != lastScrollX || zoomX != lastZoomX || gridW != lastGridW)
+		{
+			lastScrollX = scrollX;
+			lastZoomX = zoomX;
+			lastGridW = gridW;
+			drawGrid();
+		}
+
+		// Rebuild row index cache if modifiers list changed
+		if (lastModifiersRef != state.loadedModifiers || state.loadedModifiers.length != lastModifiersLength)
+		{
+			lastModifiersRef = state.loadedModifiers;
+			lastModifiersLength = state.loadedModifiers.length;
+			rebuildRowIndexCache();
+		}
 
 		// Update positions and visual graphics of modifier blocks
 		modifierBlocks.forEachAlive(function(block:ModifierBlock)
 		{
-			var rowIndex = -1;
-			for (i in 0...state.loadedModifiers.length)
-			{
-				if (state.loadedModifiers[i].modifier == block.data.modifierRef)
-				{
-					rowIndex = i;
-					break;
-				}
-			}
+			// Use cached row index instead of linear search
+			var rowIndex:Int = rowIndexCache.exists(block.data.modifierRef) ? rowIndexCache.get(block.data.modifierRef) : -1;
 
 			if (rowIndex == -1)
 			{
@@ -185,7 +264,6 @@ class ModifierTimeline extends FlxGroup
 
 			var blockX = block.data.beat * zoomX - scrollX;
 			var blockY = rowIndex * EditorLayout.ROW_SIZE_Y;
-
 			var durationBeats = (block.data.duration != null && block.data.duration > 0) ? block.data.duration : 1;
 			var blockW = durationBeats * zoomX;
 			if (block.data.type == "set") blockW = Math.max(4, zoomX * 0.25);
@@ -207,23 +285,23 @@ class ModifierTimeline extends FlxGroup
 				
 				// 1. Draw semi-transparent background
 				var bgColor = 0xAA12121A; // translucent dark blue-gray
-				var bgRect = new openfl.geom.Rectangle(0, 0, blockW_int, blockH_int);
-				pixels.fillRect(bgRect, bgColor);
+				_cachedBgRect.setTo(0, 0, blockW_int, blockH_int);
+				pixels.fillRect(_cachedBgRect, bgColor);
 
 				// 2. Draw border
 				var baseColor = ModchartEditor.getColorForModifier(block.data.modifierRef);
 				var borderColor = block.isSelected ? 0xFFFFFF00 : baseColor;
 				
 				// Top & Bottom borders
-				var topRect = new openfl.geom.Rectangle(0, 0, blockW_int, 1);
-				var botRect = new openfl.geom.Rectangle(0, blockH_int - 1, blockW_int, 1);
-				pixels.fillRect(topRect, borderColor);
-				pixels.fillRect(botRect, borderColor);
+				_cachedTopRect.setTo(0, 0, blockW_int, 1);
+				_cachedBotRect.setTo(0, blockH_int - 1, blockW_int, 1);
+				pixels.fillRect(_cachedTopRect, borderColor);
+				pixels.fillRect(_cachedBotRect, borderColor);
 				// Left & Right borders
-				var leftRect = new openfl.geom.Rectangle(0, 0, 1, blockH_int);
-				var rightRect = new openfl.geom.Rectangle(blockW_int - 1, 0, 1, blockH_int);
-				pixels.fillRect(leftRect, borderColor);
-				pixels.fillRect(rightRect, borderColor);
+				_cachedLeftRect.setTo(0, 0, 1, blockH_int);
+				_cachedRightRect.setTo(blockW_int - 1, 0, 1, blockH_int);
+				pixels.fillRect(_cachedLeftRect, borderColor);
+				pixels.fillRect(_cachedRightRect, borderColor);
 
 				// 3. Draw inner graphics based on type
 				if (block.data.type == "tween")
@@ -279,13 +357,18 @@ class ModifierTimeline extends FlxGroup
 			}
 
 			var modName = state.loadedModifiers[rowIndex].name;
-			block.label.text = modName + " (" + block.data.value + ")";
-			block.label.fieldWidth = blockW;
+			var newText = modName + " (" + block.data.value + ")";
+			if (block.label.text != newText) {
+				block.label.text = newText;
+				block.label.borderStyle = OUTLINE;
+				block.label.borderColor = 0xFF000000;
+				block.label.borderSize = 1;
+			}
+			if (block.label.fieldWidth != blockW) {
+				block.label.fieldWidth = blockW;
+			}
 			block.label.x = block.x + 4;
 			block.label.y = block.y + 2;
-			block.label.borderStyle = OUTLINE;
-			block.label.borderColor = 0xFF000000;
-			block.label.borderSize = 1;
 		});
 	}
 
@@ -305,5 +388,6 @@ class ModifierTimeline extends FlxGroup
 			block.cameras = [state.camTimeline];
 			modifierBlocks.add(block);
 		}
+		invalidateGrid();
 	}
 }

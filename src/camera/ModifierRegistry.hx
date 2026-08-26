@@ -12,9 +12,13 @@ typedef ModifierDefinition = {
 class ModifierRegistry
 {
 	public static var definitions:Map<String, ModifierDefinition> = new Map();
+	public static var keysArray:Array<String> = [];
 
 	public static function register(id:String, displayName:String, defaultValue:Float, apply:(value:Float, state:ModchartEditor) -> Void):Void
 	{
+		if (!definitions.exists(id)) {
+			keysArray.push(id);
+		}
 		definitions.set(id, {
 			id: id,
 			displayName: displayName,

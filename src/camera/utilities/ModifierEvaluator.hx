@@ -17,7 +17,7 @@ typedef EvaluatedPlacement = {
 
 class ModifierEvaluator
 {
-	public var baseModifiers:Map<String, Float> = new Map();
+	public var modifiersList:Array<ModifierEntry> = [];
 	public var placementsByMod:Map<String, Array<EvaluatedPlacement>> = new Map();
 	public var songStartByMod:Map<String, EvaluatedPlacement> = new Map();
 	public var activeTweenMods:Map<String, Bool> = new Map();
@@ -29,18 +29,13 @@ class ModifierEvaluator
 
 	public function refresh(modifiers:Array<ModifierEntry>, placements:Array<TimelineModifierPlacement>, songStart:SongStartData)
 	{
-		baseModifiers.clear();
+		this.modifiersList = modifiers != null ? modifiers : [];
+		
 		for (key in placementsByMod.keys()) {
 			var arr = placementsByMod.get(key);
 			arr.splice(0, arr.length);
 		}
 		songStartByMod.clear();
-
-		if (modifiers != null) {
-			for (m in modifiers) {
-				baseModifiers.set(m.modifier, m.value);
-			}
-		}
 
 		if (placements != null) {
 			for (pl in placements) {
@@ -83,76 +78,96 @@ class ModifierEvaluator
 
 	public function getModifierValue(modifierId:String, step:Float):Float
 	{
-		var defVal = baseModifiers.exists(modifierId) ? baseModifiers.get(modifierId) : ModifierRegistry.getDefaultValue(modifierId);
+		var totalValue = 0.0;
+		var hasAny = false;
+		var defVal = ModifierRegistry.getDefaultValue(modifierId);
 		
 		if (StringTools.startsWith(modifierId, "cameraBump")) {
 			var currentBump = 0.0;
 			
-			if (songStartByMod.exists(modifierId)) {
-				var st = songStartByMod.get(modifierId);
-				if (step >= st.startStep && step < st.startStep + st.durSteps) {
-					var t = (step - st.startStep) / st.durSteps;
-					if (st.easeFunc != null) t = st.easeFunc(t);
-					currentBump += st.value * (1.0 - t);
-				}
-			}
+			for (m in modifiersList) {
+				if (m.modifier == modifierId) {
+					var ref = m.name;
+					
+					if (songStartByMod.exists(ref)) {
+						var st = songStartByMod.get(ref);
+						if (step >= st.startStep && step < st.startStep + st.durSteps) {
+							var t = (step - st.startStep) / st.durSteps;
+							if (st.easeFunc != null) t = st.easeFunc(t);
+							currentBump += st.value * (1.0 - t);
+						}
+					}
 
-			if (placementsByMod.exists(modifierId)) {
-				for (pl in placementsByMod.get(modifierId)) {
-					if (step >= pl.startStep && step < pl.startStep + pl.durSteps) {
-						var t = (step - pl.startStep) / pl.durSteps;
-						if (pl.easeFunc != null) t = pl.easeFunc(t);
-						currentBump += pl.value * (1.0 - t);
+					if (placementsByMod.exists(ref)) {
+						for (pl in placementsByMod.get(ref)) {
+							if (step >= pl.startStep && step < pl.startStep + pl.durSteps) {
+								var t = (step - pl.startStep) / pl.durSteps;
+								if (pl.easeFunc != null) t = pl.easeFunc(t);
+								currentBump += pl.value * (1.0 - t);
+							}
+						}
 					}
 				}
 			}
 			return currentBump;
 		}
 
-		var result = defVal;
-		var lastVal = defVal;
+		for (m in modifiersList) {
+			if (m.modifier == modifierId) {
+				hasAny = true;
+				var ref = m.name;
+				var result = m.value;
+				var lastVal = result;
 
-		if (songStartByMod.exists(modifierId)) {
-			var st = songStartByMod.get(modifierId);
-			if (step >= st.startStep + st.durSteps) {
-				result = st.value;
-				lastVal = result;
-			} else if (step >= st.startStep && step < st.startStep + st.durSteps) {
-				if (st.type == "tween") {
-					activeTweenMods.set(modifierId, true);
-					var t = (step - st.startStep) / st.durSteps;
-					if (st.easeFunc != null) t = st.easeFunc(t);
-					return lastVal + (st.value - lastVal) * t;
-				} else {
-					result = st.value;
-					lastVal = result;
-				}
-			}
-		}
-
-		if (placementsByMod.exists(modifierId)) {
-			for (pl in placementsByMod.get(modifierId)) {
-				if (step < pl.startStep) {
-					if (pl.startStep <= 0 && pl.type == "set") {
-						result = pl.value;
+				if (songStartByMod.exists(ref)) {
+					var st = songStartByMod.get(ref);
+					if (step >= st.startStep + st.durSteps) {
+						result = st.value;
+						lastVal = result;
+					} else if (step >= st.startStep && step < st.startStep + st.durSteps) {
+						if (st.type == "tween") {
+							activeTweenMods.set(modifierId, true);
+							var t = (step - st.startStep) / st.durSteps;
+							if (st.easeFunc != null) t = st.easeFunc(t);
+							result = lastVal + (st.value - lastVal) * t;
+						} else {
+							result = st.value;
+							lastVal = result;
+						}
 					}
-					break;
 				}
 
-				if (pl.type == "set" || step >= pl.startStep + pl.durSteps) {
-					result = pl.value;
-					lastVal = result;
-				} else {
-					activeTweenMods.set(modifierId, true);
-					var t = (step - pl.startStep) / pl.durSteps;
-					if (pl.easeFunc != null) t = pl.easeFunc(t);
-					result = lastVal + (pl.value - lastVal) * t;
-					break;
+				if (placementsByMod.exists(ref)) {
+					for (pl in placementsByMod.get(ref)) {
+						if (step < pl.startStep) {
+							if (pl.startStep <= 0 && pl.type == "set") {
+								result = pl.value;
+							}
+							break;
+						}
+
+						if (pl.type == "set" || step >= pl.startStep + pl.durSteps) {
+							result = pl.value;
+							lastVal = result;
+						} else {
+							activeTweenMods.set(modifierId, true);
+							var t = (step - pl.startStep) / pl.durSteps;
+							if (pl.easeFunc != null) t = pl.easeFunc(t);
+							result = lastVal + (pl.value - lastVal) * t;
+							break;
+						}
+					}
 				}
+
+				totalValue += (result - defVal);
 			}
 		}
 
-		return result;
+		if (hasAny) {
+			return defVal + totalValue;
+		}
+
+		return defVal;
 	}
 
 	public function evaluateAllCameraData(step:Float):camera.CameraEventData

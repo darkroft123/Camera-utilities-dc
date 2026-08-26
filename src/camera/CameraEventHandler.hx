@@ -43,6 +43,7 @@ class CameraEventHandler
 	var lastExtraAngle:Float = 0;
 	var currentSingOffsetX:Float = 0.0;
 	var currentSingOffsetY:Float = 0.0;
+	var currentSingAngle:Float = 0.0;
 
 	public function new(data:CameraEventsSaveData, camGame:FlxCamera, camHUD:FlxCamera)
 	{
@@ -94,6 +95,7 @@ class CameraEventHandler
 		var targetY:Float = 0;
 		var targetSingOffsetX:Float = 0.0;
 		var targetSingOffsetY:Float = 0.0;
+		var targetSingAngleOffset:Float = 0.0;
 
 		if (dad != null && boyfriend != null) {
 			try {
@@ -167,11 +169,14 @@ class CameraEventHandler
 					var state:Dynamic = flixel.FlxG.state;
 					if (state != null) {
 						var song = Reflect.field(state, "SONG");
-						var curSec = Reflect.field(state, "curSection");
-						if (song != null && curSec != null) {
+						var curStep:Dynamic = Reflect.field(state, "curStep");
+						if (song != null && curStep != null) {
+							var stepsPerSec = 16;
+							try { stepsPerSec = Reflect.field(Type.resolveClass("game.Conductor"), "stepsPerSection"); } catch(e:Dynamic) {}
+							var curSec = Math.floor(curStep / stepsPerSec);
 							var notes:Array<Dynamic> = Reflect.field(song, "notes");
 							if (notes != null && curSec >= 0 && curSec < notes.length) {
-								if (notes[curSec].mustHitSection == true) {
+								if (notes[curSec] != null && notes[curSec].mustHitSection == true) {
 									defaultTargetX = bfTargetX;
 									defaultTargetY = bfTargetY;
 								} else {
@@ -180,6 +185,16 @@ class CameraEventHandler
 								}
 							}
 						}
+					}
+					
+					var followAll = false;
+					if (boyfriend != null && Reflect.field(boyfriend, "followAllCharacter") == true) followAll = true;
+					if (dad != null && Reflect.field(dad, "followAllCharacter") == true) followAll = true;
+					if (flixel.FlxG.state != null && Reflect.field(flixel.FlxG.state, "centerCamera") == true) followAll = true;
+					
+					if (followAll) {
+						defaultTargetX = centerTargetX;
+						defaultTargetY = centerTargetY;
 					}
 				} catch(e:Dynamic) {}
 
@@ -195,29 +210,33 @@ class CameraEventHandler
 				targetX = flixel.math.FlxMath.lerp(targetX, bfTargetX, data.turnBf);
 				targetY = flixel.math.FlxMath.lerp(targetY, bfTargetY, data.turnBf);
 
-				var singOffset = 50.0;
 				function getTrackChar(char:Dynamic):Dynamic {
 					var camChar:Dynamic = null;
 					try { camChar = char.getCameraCharacter(); } catch(e:Dynamic) {}
 					return (camChar != null) ? camChar : char;
 				}
-				function applyDirOffset(char:Dynamic, isDad:Bool):Void {
+				function applyDirOffset(char:Dynamic, trackValue:Float):Void {
 					var animName = '';
 					try { animName = char.curAnimName().toLowerCase(); } catch(e:Dynamic) {
 						try { animName = char.animation.curAnim.name.toLowerCase(); } catch(e2:Dynamic) {
 							try { animName = char.animation.name.toLowerCase(); } catch(e3:Dynamic) {}
 						}
 					}
-					if (animName.indexOf('singleft') != -1) targetSingOffsetX -= singOffset;
-					else if (animName.indexOf('singright') != -1) targetSingOffsetX += singOffset;
+					
+					var isCneMode = (trackValue >= 1.5);
+					var singOffset = isCneMode ? 30.0 : 50.0;
+					var singTilt = isCneMode ? 1.5 : 0.0;
+
+					if (animName.indexOf('singleft') != -1) { targetSingOffsetX -= singOffset; targetSingAngleOffset -= singTilt; }
+					else if (animName.indexOf('singright') != -1) { targetSingOffsetX += singOffset; targetSingAngleOffset += singTilt; }
 					else if (animName.indexOf('singup') != -1) targetSingOffsetY -= singOffset;
 					else if (animName.indexOf('singdown') != -1) targetSingOffsetY += singOffset;
 				}
 				if (data.trackDad >= 0.5) {
-					applyDirOffset(dad, true);
+					applyDirOffset(dad, data.trackDad);
 				}
 				if (data.trackBf >= 0.5) {
-					applyDirOffset(boyfriend, false);
+					applyDirOffset(boyfriend, data.trackBf);
 				}
 			} catch(e:Dynamic) {
 				targetX = FlxG.width * 0.5;
@@ -240,6 +259,7 @@ class CameraEventHandler
 		data.targetY = targetY;
 		data.singOffsetX = targetSingOffsetX;
 		data.singOffsetY = targetSingOffsetY;
+		data.singAngleOffset = targetSingAngleOffset;
 	}
 
 	public function applyCameraData(data:CameraEventData, elapsed:Float, defaultCamZoom:Float, defaultHudCamZoom:Float, cameraZoomSpeed:Float):Void
@@ -253,6 +273,7 @@ class CameraEventHandler
 		if (singLerpVal > 1) singLerpVal = 1;
 		currentSingOffsetX = FlxMath.lerp(currentSingOffsetX, data.singOffsetX, singLerpVal);
 		currentSingOffsetY = FlxMath.lerp(currentSingOffsetY, data.singOffsetY, singLerpVal);
+		currentSingAngle = FlxMath.lerp(currentSingAngle, data.singAngleOffset, singLerpVal);
 		
 		var desiredScrollX = (data.targetX - FlxG.width * 0.5) + currentSingOffsetX;
 		var desiredScrollY = (data.targetY - FlxG.height * 0.5) + currentSingOffsetY;
@@ -282,7 +303,7 @@ class CameraEventHandler
 		camGame.zoom = flixel.math.FlxMath.lerp(baseZoom, targetZoomBase, zoomLerp) + currentExtraZoom;
 		lastExtraZoom = currentExtraZoom;
 
-		var currentExtraAngle = data.camAngle + data.cameraBumpAngle;
+		var currentExtraAngle = data.camAngle + data.cameraBumpAngle + currentSingAngle;
 		var baseAngle = camGame.angle - lastExtraAngle;
 		
 		camGame.angle = flixel.math.FlxMath.lerp(baseAngle, 0, zoomLerp) + currentExtraAngle;

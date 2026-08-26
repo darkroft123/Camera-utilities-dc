@@ -15,6 +15,9 @@ class EaseUtils
 			case "quadin": flixel.tweens.FlxEase.quadIn;
 			case "quadout": flixel.tweens.FlxEase.quadOut;
 			case "quadinout": flixel.tweens.FlxEase.quadInOut;
+			case "cubein": flixel.tweens.FlxEase.cubeIn;
+			case "cubeout": flixel.tweens.FlxEase.cubeOut;
+			case "cubeinout": flixel.tweens.FlxEase.cubeInOut;
 			case "cubicin": flixel.tweens.FlxEase.cubeIn;
 			case "cubicout": flixel.tweens.FlxEase.cubeOut;
 			case "cubicinout": flixel.tweens.FlxEase.cubeInOut;
@@ -56,7 +59,7 @@ class EaseUtils
 	}
 
 	public static var list:Array<String> = [
-		"linear", "quadOut", "quadIn", "quadInOut", "cubicOut", "cubicIn", "cubicInOut",
+		"linear", "quadOut", "quadIn", "quadInOut", "cubeOut", "cubeIn", "cubeInOut",
 		"quartOut", "quartIn", "quartInOut", "quintOut", "quintIn", "quintInOut",
 		"sineOut", "sineIn", "sineInOut", "expoOut", "expoIn", "expoInOut",
 		"backOut", "backIn", "backInOut", "bounceOut", "bounceIn", "bounceInOut",

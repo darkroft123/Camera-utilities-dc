@@ -603,7 +603,7 @@ class ModchartEditor extends MusicBeatState
 			{name:"File", items:["Save","Save As","Import Events","Auto Save (OFF)","Exit"]},
 			{name:"Edit", items:["Copy","Paste","Cut","Delete","Shift Selection Left","Shift Selection Right"]},
 			{name:"Modchart", items:["Create Modifier", "Delete Modifier"]},
-			{name:"View", items:["Fullscreen","Swap Scroll"]},
+			{name:"View", items:["Fullscreen","Swap Scroll", "Toggle Full Lua (Off)"]},
 			{name:"Playback", items:["Play/Pause","+ speed 25%","reset speed","- speed 25%"]},
 			{name:"Song", items:["Go back to the start","Go to the end","Mute Inst","Mute Vocals"]},
 			{name:"Snap >", items:["4","8","12","16","20","24","32"]}
@@ -631,7 +631,7 @@ class ModchartEditor extends MusicBeatState
 		loadCameraEvents();
 		// Insert "Song Start" at index 0 (always first in the list)
 		loadedModifiers.insert(0, {
-			name: "Song Start",
+			name: "songStart",
 			modifier: "songStart",
 			value: 0,
 			type: "set"
@@ -817,6 +817,19 @@ class ModchartEditor extends MusicBeatState
 				{
 					case 0: toggleFullscreenPreview();
 					case 1: toggleSwapScroll();
+					case 2:
+						editorPreview.enableFullLua = !editorPreview.enableFullLua;
+						
+						// Actualizar el texto del menú
+						var viewMenu = menus.filter(function(m) return m.name == "View")[0];
+						viewMenu.items[2] = editorPreview.enableFullLua ? "Toggle Full Lua (On)" : "Toggle Full Lua (Off)";
+
+						// Recargar scripts y resetear la canción
+						editorPreview.reloadScripts();
+						
+						// Reset song time
+						game.Conductor.songPosition = 0;
+						resetSong();
 				}
 			case "Snap >":
 				beatSnap = Std.parseInt(menus[activeMenuIndex].items[itemIndex]);
@@ -1228,7 +1241,7 @@ class ModchartEditor extends MusicBeatState
 							draggedRowOriginalY = modifierNamesTexts.members[rowIndex].y;
 						}
 
-						activeModifierType = loadedModifiers[rowIndex].modifier;
+						activeModifierType = loadedModifiers[rowIndex].name;
 						selectedPlacement = null;
 						if (activeModifierType == "songStart") {
 							updateEditionUI();
@@ -1306,8 +1319,9 @@ class ModchartEditor extends MusicBeatState
 
 								if (rowIndex >= 0 && rowIndex < loadedModifiers.length)
 								{
-									var modRef = loadedModifiers[rowIndex].modifier;
-									if (modRef == "songStart") {} // songStart is not grid-placeable
+									var targetProp = loadedModifiers[rowIndex].modifier;
+									var modRef = loadedModifiers[rowIndex].name;
+									if (targetProp == "songStart") {} // songStart is not grid-placeable
 									else
 									{
 										var rawBeat = gridMouseX / modifierTimeline.zoomX;
@@ -1380,8 +1394,9 @@ class ModchartEditor extends MusicBeatState
 					var newModRef = selectedPlacement.modifierRef;
 					
 					if (rowIndex >= 0 && rowIndex < loadedModifiers.length) {
-						var targetMod = loadedModifiers[rowIndex].modifier;
-						if (targetMod != "songStart") {
+						var targetProp = loadedModifiers[rowIndex].modifier;
+						var targetMod = loadedModifiers[rowIndex].name;
+						if (targetProp != "songStart") {
 							newModRef = targetMod;
 						}
 					}
@@ -1496,7 +1511,7 @@ class ModchartEditor extends MusicBeatState
 					var t = modifierNamesTexts.members[i];
 					if (t != null)
 					{
-						if (activeModifierType == loadedModifiers[i].modifier)
+						if (activeModifierType == loadedModifiers[i].name)
 							t.color = 0xFFFFFF00;
 						else
 							t.color = 0xFFFFFFFF;
@@ -1648,6 +1663,13 @@ class ModchartEditor extends MusicBeatState
 		super.beatHit();
 		if (editorPreview != null)
 			editorPreview.beatHit();
+	}
+
+	override function stepHit():Void
+	{
+		super.stepHit();
+		if (editorPreview != null)
+			editorPreview.stepHit();
 	}
 
 	override function onResize(Width:Int, Height:Int):Void
@@ -1876,7 +1898,7 @@ class ModchartEditor extends MusicBeatState
 			}
 			if(!hasSongStartMod) {
 				loadedModifiers.insert(0, {
-					name: "Song Start",
+					name: "songStart",
 					modifier: "songStart",
 					value: 0,
 					type: "set"
