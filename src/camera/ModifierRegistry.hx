@@ -17,9 +17,13 @@ class ModifierRegistry
 {
 	public static var modifiers:Map<String, Modifier> = new Map();
 	public static var definitions:Map<String, ModifierDefinition> = new Map();
+	public static var keysArray:Array<String> = [];
 
 	public static function add(mod:Modifier, ?apply:(value:Float, state:ModchartEditor) -> Void):Modifier
 	{
+		if (!keysArray.contains(mod.tag)) {
+			keysArray.push(mod.tag);
+		}
 		modifiers.set(mod.tag, mod);
 
 		var applyFunc = apply;

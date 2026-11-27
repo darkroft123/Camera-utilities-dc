@@ -13,6 +13,7 @@ class CameraEventData
 	public var singOffsetX:Float = 0.0;
 	public var singOffsetY:Float = 0.0;
 	public var singAngle:Float = 0.0;
+	public var singAngleOffset:Float = 0.0;
 
 	public var hasTween:Bool = false;
 	public var hasPosTween:Bool = false;

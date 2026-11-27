@@ -123,6 +123,7 @@ class CameraEventHandler
 		data.singOffsetX = targetSingOffsetX;
 		data.singOffsetY = targetSingOffsetY;
 		data.singAngle = targetSingAngle;
+		data.singAngleOffset = targetSingAngle;
 	}
 
 	public function applyCameraData(data:CameraEventData, elapsed:Float, defaultCamZoom:Float, defaultHudCamZoom:Float, cameraZoomSpeed:Float):Void
