@@ -24,6 +24,7 @@ import templates.EditorLayout;
 import utilities.Options;
 import utilities.CoolUtil;
 import openfl.Assets;
+import atoms.TimeUtils;
 
 class PreviewCamera
 {
@@ -33,30 +34,30 @@ class PreviewCamera
 	public var boyfriend:Boyfriend;
 	public var gf:Character;
 
-	public var modZoom:Float = 1.0;
-	public var modAngle:Float = 0.0;
-	public var modPosX:Float = 0.0;
-	public var modPosY:Float = 0.0;
+	public var modifiers:Map<String, Float> = new Map<String, Float>();
 
+	public inline function getModifier(id:String, def:Float = 0.0):Float
+	{
+		return modifiers.exists(id) ? modifiers.get(id) : def;
+	}
 
-	public var trackDad:Bool = false;
-	public var trackBf:Bool = false;
-	public var turnDad:Float = 0.0;
-	public var turnBf:Float = 0.0;
-	public var cameraFly:Float = 0.0;
-	public var modBump:Float = 0.0;
-	public var modBumpX:Float = 0.0;
-	public var modBumpY:Float = 0.0;
-	public var modBumpAngle:Float = 0.0;
-	var lastBumpValue:Float = 0.0;
-	var lastBumpXValue:Float = 0.0;
-	var lastBumpYValue:Float = 0.0;
-	var lastBumpAngleValue:Float = 0.0;
-	var lastOffsetX:Float = 0;
-	var lastOffsetY:Float = 0;
-	var lastExtraZoom:Float = 0;
-	var lastExtraAngle:Float = 0;
+	public inline function setModifier(id:String, val:Float):Void
+	{
+		modifiers.set(id, val);
+	}
 
+	public function applyCameraData(data:camera.CameraEventData):Void
+	{
+		resetModifiers();
+		if (data != null) {
+			for (k => v in data.values) {
+				modifiers.set(k, v);
+			}
+			hasTween = data.hasTween;
+		}
+	}
+
+	public var transformState:camera.utilities.CameraUtilities.CameraTransformState = new camera.utilities.CameraUtilities.CameraTransformState();
 	public var hasTween:Bool = false;
 	public var lerpSpeed:Float = 0.04;
 
@@ -64,7 +65,7 @@ class PreviewCamera
 
 	public var notes:FlxTypedGroup<EditorNote>;
 	public var unspawnNotes:Array<EditorNote>;
-	public var centerCamera:Bool = true;
+	public var unspawnIndex:Int = 0;
 	public var curScale:Float = 0.5;
 	public var lastSongPos:Float = 0.0;
 	public var firstFrame:Bool = true;
@@ -81,6 +82,16 @@ class PreviewCamera
 
 	var currentSingOffsetX:Float = 0.0;
 	var currentSingOffsetY:Float = 0.0;
+	var currentSingAngle:Float = 0.0;
+
+	// Chart-event reflection (visualization only). Tracks which character/stage
+	// is currently applied so we only rebuild when an event actually changes it.
+	public var curBfName:String = "";
+	public var curDadName:String = "";
+	public var curGfName:String = "";
+	public var curStageName:String = "";
+	var charCache:Map<String, game.Character> = [];
+	var stageCache:Map<String, StageGroup> = [];
 
 	public function new(parent:ModchartEditor)
 	{
@@ -100,10 +111,29 @@ class PreviewCamera
 		char.holdTimer = 0;
 	}
 
-	public function danceChar(char:game.Character)
+	public function danceChar(char:game.Character):Void
+	{
+		danceCharacter(char);
+	}
+
+	public function danceCharacter(char:game.Character):Void
 	{
 		if (char == null) return;
-		char.dance();
+
+		if (!char.isCharacterGroup)
+		{
+			var animCtx:Dynamic = Reflect.field(char, "lastAnimContext");
+			if (animCtx == "sing" || animCtx == "miss")
+				return;
+			char.dance();
+		}
+		else if (char.otherCharacters != null)
+		{
+			for (c in char.otherCharacters)
+			{
+				danceCharacter(c);
+			}
+		}
 	}
 
 	public function create(?owner:ModchartEditor):Void
@@ -143,6 +173,18 @@ class PreviewCamera
 		addCharacter(boyfriend);
 
 		stage.setCharOffsets(boyfriend, gf, dad);
+
+		// Remember the base names so chart-event reflection only swaps when needed
+		curBfName = PlayState.SONG.player1;
+		curDadName = PlayState.SONG.player2;
+		curGfName = (PlayState.SONG.gf != null && PlayState.SONG.gf != "") ? PlayState.SONG.gf : "gf";
+		curStageName = PlayState.SONG.stage;
+
+		// Seed the caches with the base cast so we never reload the defaults
+		charCache.set("bf:" + curBfName, boyfriend);
+		charCache.set("dad:" + curDadName, dad);
+		charCache.set("gf:" + curGfName, gf);
+		stageCache.set(curStageName, stage);
 
 		// Load UI skin configs
 		var uiSkin:String = PlayState.SONG.ui_Skin != null ? PlayState.SONG.ui_Skin : "default";
@@ -308,21 +350,53 @@ class PreviewCamera
 				unspawnNotes.push(swagNote);
 
 				// Sustain notes
-				var sustainSteps:Int = Math.floor(swagNote.sustainLength / Std.int(Conductor.stepCrochet));
-				for (i in 0...sustainSteps)
+				var sustainGroup:Array<EditorNote> = [];
+				var susRealEnd:Float = daStrumTime + swagNote.sustainLength;
+				var susStarts:Array<Float> = TimeUtils.sustainSteps(daStrumTime, swagNote.sustainLength);
+				if (susStarts.length == 0 && swagNote.sustainLength > 0)
+					susStarts.push(daStrumTime);
+
+				var isDown:Bool = Options.getData("downscroll") == true;
+				var susSpace:Float = isDown ? 1 : FlxMath.roundDecimal(song.speed, 2);
+				var oldNote:EditorNote = swagNote;
+
+				for (i in 0...susStarts.length)
 				{
-					var isEnd:Bool = (i == sustainSteps - 1);
+					var isEnd:Bool = (i == susStarts.length - 1);
+					var susSegStart:Float = susStarts[i];
+					var susSegEnd:Float = (i < susStarts.length - 1) ? susStarts[i + 1] : TimeUtils.sustainPieceEnd(susSegStart, susRealEnd);
+
 					var sustainNote = new EditorNote(
-						daStrumTime + Conductor.stepCrochet * i
-						+ (Conductor.stepCrochet / FlxMath.roundDecimal(song.speed, 2)),
+						susSegStart + (susSegEnd - susSegStart) / susSpace,
 						editorNoteData, true, arrowType,
 						mustPress, ui_settings, mania_size, localKeyCount, isEnd, noteChar, noteChars
 					);
+
+					sustainNote.sustainMs = susSegEnd - susSegStart;
 					sustainNote.scrollFactor.set();
 					sustainNote.speed = swagNote.speed;
+					sustainNote.mustPress = mustPress;
+					sustainNote.parentNote = swagNote;
+					sustainNote.affectedbycolor = swagNote.affectedbycolor;
+					sustainNote.colorSwap = swagNote.colorSwap;
+					sustainNote.shader = swagNote.shader;
+					sustainNote.customNoteColor = swagNote.customNoteColor;
+					sustainNote.noteColor = swagNote.noteColor;
+					sustainNote.correctionOffset = isDown ? 0 : swagNote.height / 2;
 					sustainNote.cameras = [state.camHUD];
+
+					if (oldNote.isSustainNote)
+					{
+						oldNote.applySustainHeight(oldNote.sustainMs, oldNote.speed);
+					}
+
 					unspawnNotes.push(sustainNote);
+					sustainGroup.push(sustainNote);
+					sustainNote.sustains = sustainGroup;
+					oldNote = sustainNote;
 				}
+
+				swagNote.sustains = sustainGroup;
 			}
 		}
 
@@ -333,22 +407,21 @@ class PreviewCamera
 		targetCrosshair.cameras = [previewCam];
 		state.add(targetCrosshair);
 
-		unspawnNotes.sort(function(a, b) return FlxSort.byValues(FlxSort.ASCENDING, a.strumTime, b.strumTime));
+		unspawnNotes.sort(function(a, b) {
+			if (a.strumTime != b.strumTime)
+				return a.strumTime < b.strumTime ? -1 : 1;
+			return a.isSustainNote ? -1 : 1;
+		});
+		unspawnIndex = 0;
 		loadedNotes = unspawnNotes.copy();
 	}
 
 	public function resetModifiers():Void
 	{
-		modZoom = 1.0;
-		modAngle = 0.0;
-		modPosX = 0.0;
-		modPosY = 0.0;
-		modPosY = 0.0;
-		trackDad = false;
-		trackBf = false;
-		turnDad = 0.0;
-		turnBf = 0.0;
-		cameraFly = 0.0;
+		modifiers.clear();
+		for (key in camera.ModifierRegistry.definitions.keys()) {
+			modifiers.set(key, camera.ModifierRegistry.getDefaultValue(key));
+		}
 	}
 
 	public function resetNotes():Void
@@ -357,6 +430,7 @@ class PreviewCamera
 			notes.clear();
 		}
 		unspawnNotes = [];
+		unspawnIndex = 0;
 		for (n in loadedNotes)
 		{
 			n.revive();
@@ -364,13 +438,20 @@ class PreviewCamera
 			n.canBeHit = false;
 			n.active = true;
 			n.visible = false;
+			n.clipRect = null;
 			n.y = -2000;
-			if (n.strumTime + n.sustainLength >= Conductor.songPosition - 100)
+			var dur = n.isSustainNote ? (Math.isNaN(n.sustainMs) ? 0 : n.sustainMs) : n.sustainLength;
+			if (n.strumTime + dur >= Conductor.songPosition - 100)
 			{
 				unspawnNotes.push(n);
 			}
 		}
-		unspawnNotes.sort(function(a, b) return FlxSort.byValues(FlxSort.ASCENDING, a.strumTime, b.strumTime));
+		unspawnNotes.sort(function(a, b) {
+			if (a.strumTime != b.strumTime)
+				return a.strumTime < b.strumTime ? -1 : 1;
+			return a.isSustainNote ? -1 : 1;
+		});
+		unspawnIndex = 0;
 	}
 
 	public function repositionStrums():Void
@@ -389,39 +470,47 @@ class PreviewCamera
 
 	function playAnimOnNote(parentChar:game.Character, note:EditorNote, singAnim:String, force:Bool = true):Void
 	{
+		var shouldForce = force;
+		if (note != null && note.isSustainNote)
+		{
+			var currentAnim = parentChar.curAnimName();
+			var pSuffix:String = Reflect.field(parentChar, "extraSuffix") ?? "";
+			var targetAnim = singAnim + pSuffix;
+			var loopAnim = singAnim + "-loop";
+			if (currentAnim == singAnim || currentAnim == targetAnim || currentAnim == loopAnim)
+			{
+				shouldForce = false;
+			}
+		}
+
 		if (!parentChar.isCharacterGroup)
 		{
-			parentChar.playAnim(singAnim, force);
+			parentChar.playAnim(singAnim, shouldForce);
 			return;
 		}
 
-		var chars:Array<Int> = note.characters;
-		var charID:Int = note.character;
+		var chars:Array<Int> = (note != null && note.characters != null) ? note.characters : [];
+		var charID:Int = (note != null) ? note.character : parentChar.mainCharacterID;
+		var targets:Array<Int> = (chars.length <= 1) ? [charID] : chars;
 
-		if (chars == null || chars.length <= 1)
+		for (i in targets)
 		{
-			if (parentChar.otherCharacters != null && charID < parentChar.otherCharacters.length)
+			if (parentChar.otherCharacters != null && i >= 0 && i < parentChar.otherCharacters.length)
 			{
-				var c = parentChar.otherCharacters[charID];
+				var c = parentChar.otherCharacters[i];
 				if (c != null)
 				{
-					parentChar.activeCharacterID = charID;
-					c.playAnim(singAnim, force);
-				}
-			}
-		}
-		else
-		{
-			for (i in chars)
-			{
-				if (parentChar.otherCharacters != null && i < parentChar.otherCharacters.length)
-				{
-					var c = parentChar.otherCharacters[i];
-					if (c != null)
+					parentChar.activeCharacterID = i;
+					var cAnim = c.curAnimName();
+					var cSuffix:String = Reflect.field(c, "extraSuffix") ?? "";
+					var cTarget = singAnim + cSuffix;
+					var cLoop = singAnim + "-loop";
+					var cForce = force;
+					if (note != null && note.isSustainNote && (cAnim == singAnim || cAnim == cTarget || cAnim == cLoop))
 					{
-						parentChar.activeCharacterID = i;
-						c.playAnim(singAnim, force);
+						cForce = false;
 					}
+					c.playAnim(singAnim, cForce);
 				}
 			}
 		}
@@ -429,6 +518,10 @@ class PreviewCamera
 
 	public function update(elapsed:Float):Void
 	{
+		// Reflect the chart's Change Character / Change Stage events at the
+		// current playhead (the real PlayState is not running while editing).
+		applyChartEvents();
+
 		if (firstFrame)
 		{
 			firstFrame = false;
@@ -464,7 +557,21 @@ class PreviewCamera
 
 		// CNE-style Y-offset
 		var camY = ((-720 / 4) + 32) * (-((curScale - 0.5) * 2) + 1);
-		previewCam.y = camY;
+
+		var scaleMultX = getModifier("cameraScale", 1.0) * getModifier("cameraScaleX", 1.0);
+		var scaleMultY = getModifier("cameraScale", 1.0) * getModifier("cameraScaleY", 1.0);
+		if (scaleMultX <= 0.001) scaleMultX = 0.001;
+		if (scaleMultY <= 0.001) scaleMultY = 0.001;
+		var targetW = Std.int(Math.max(1, Math.round(FlxG.width * scaleMultX)));
+		var targetH = Std.int(Math.max(1, Math.round(FlxG.height * scaleMultY)));
+
+		if (previewCam.width != targetW || previewCam.height != targetH)
+		{
+			previewCam.setSize(targetW, targetH);
+		}
+		previewCam.x = ((FlxG.width - targetW) * 0.5) * curScale;
+		previewCam.y = camY + ((FlxG.height - targetH) * 0.5) * curScale;
+
 		if (state.camHUD != null)
 		{
 			state.camHUD.y = camY;
@@ -489,6 +596,168 @@ class PreviewCamera
 		updateNotes();
 	}
 
+	/**
+	 * Reads the song's chart events and applies the most recent
+	 * "Change Character" / "Change Stage" at the current song position to the
+	 * preview. Purely visual: nothing is written back to the chart.
+	 */
+	function applyChartEvents():Void
+	{
+		var evs:Array<Dynamic> = null;
+		try {
+			evs = Reflect.field(PlayState, "cachedChartEvents");
+			if ((evs == null || evs.length == 0)) {
+				var inst = PlayState.instance;
+				if (inst != null) evs = Reflect.field(inst, "baseEvents");
+			}
+			if ((evs == null || evs.length == 0) && PlayState.SONG != null)
+				evs = Reflect.field(PlayState.SONG, "events");
+		} catch (e:Dynamic) {}
+		if (evs == null || evs.length == 0) return;
+
+		var t:Float = Conductor.songPosition;
+		var bfName:String = PlayState.SONG.player1;
+		var dadName:String = PlayState.SONG.player2;
+		var gfName:String = (PlayState.SONG.gf != null && PlayState.SONG.gf != "") ? PlayState.SONG.gf : "gf";
+		var stName:String = PlayState.SONG.stage;
+
+		for (ev in evs)
+		{
+			if (ev == null || ev.length < 2) continue;
+			var et:Float = Std.parseFloat(Std.string(ev[1]));
+			if (Math.isNaN(et) || et + Conductor.offset > t) continue;
+
+			switch (Std.string(ev[0]).toLowerCase())
+			{
+				case "change character":
+				{
+					if (ev.length < 4) continue;
+					var role:String = Std.string(ev[2]).toLowerCase();
+					var cn:String = Std.string(ev[3]);
+					if (cn == null || cn == "") continue;
+					if (role == "gf" || role == "girlfriend" || role == "player3" || role == "2") gfName = cn;
+					else if (role == "dad" || role == "opponent" || role == "player2" || role == "1") dadName = cn;
+					else bfName = cn;
+				}
+				case "change stage":
+				{
+					if (ev.length < 3) continue;
+					var sn:String = Std.string(ev[2]);
+					if (sn != null && sn != "") stName = sn;
+				}
+			}
+		}
+
+		var charSwap:Bool = false;
+		if (gfName != curGfName) { swapRole("gf", gfName); curGfName = gfName; charSwap = true; }
+		if (dadName != curDadName) { swapRole("dad", dadName); curDadName = dadName; charSwap = true; }
+		if (bfName != curBfName) { swapRole("bf", bfName); curBfName = bfName; charSwap = true; }
+
+		if (charSwap) restackCast();
+
+		var stageSwap:Bool = false;
+		if (stName != curStageName) { swapStage(stName); curStageName = stName; stageSwap = true; }
+
+		if ((charSwap || stageSwap) && stage != null) stage.setCharOffsets(boyfriend, gf, dad);
+	}
+
+	/** Keeps gf/dad/bf stacked in a stable order after a live swap. */
+	function restackCast():Void
+	{
+		removeCharFromContainer(gf);
+		removeCharFromContainer(dad);
+		removeCharFromContainer(boyfriend);
+		addCharToContainer(gf);
+		addCharToContainer(dad);
+		addCharToContainer(boyfriend);
+	}
+
+	function makeCharacter(name:String, role:String):game.Character
+	{
+		if (role == "bf") return new Boyfriend(770, 450, name);
+		return new Character(100, 100, name);
+	}
+
+	function getCachedChar(name:String, role:String):game.Character
+	{
+		var key = role + ":" + name;
+		if (charCache.exists(key)) return charCache.get(key);
+		var ch = makeCharacter(name, role);
+		charCache.set(key, ch);
+		return ch;
+	}
+
+	function addCharToContainer(char:game.Character):Void
+	{
+		if (char == null) return;
+		if (char.isCharacterGroup && char.otherCharacters != null)
+			for (c in char.otherCharacters) addCharToContainer(c);
+		if (char.frames != null)
+		{
+			char.cameras = [previewCam];
+			char.alpha = 1;
+			gameplayContainer.add(char);
+		}
+	}
+
+	function removeCharFromContainer(char:game.Character):Void
+	{
+		if (char == null) return;
+		if (char.isCharacterGroup && char.otherCharacters != null)
+			for (c in char.otherCharacters) removeCharFromContainer(c);
+		if (gameplayContainer.members.indexOf(char) != -1)
+			gameplayContainer.remove(char, true);
+	}
+
+	function swapRole(role:String, newName:String):Void
+	{
+		var old:game.Character = (role == "bf") ? boyfriend : ((role == "gf") ? gf : dad);
+		var newChar:game.Character = getCachedChar(newName, role);
+		if (newChar == old) return;
+
+		if (old != null)
+		{
+			newChar.x = old.x - old.positioningOffset[0] + newChar.positioningOffset[0];
+			newChar.y = old.y - old.positioningOffset[1] + newChar.positioningOffset[1];
+			removeCharFromContainer(old);
+		}
+
+		addCharToContainer(newChar);
+		newChar.dance();
+
+		if (role == "bf") boyfriend = cast newChar;
+		else if (role == "gf") gf = newChar;
+		else dad = newChar;
+	}
+
+	function swapStage(newName:String):Void
+	{
+		if (stageCache.exists(newName))
+		{
+			var cached = stageCache.get(newName);
+			if (cached == stage) return;
+		}
+
+		var newStage:StageGroup;
+		if (stageCache.exists(newName))
+		{
+			newStage = stageCache.get(newName);
+		}
+		else
+		{
+			newStage = new StageGroup(newName);
+			newStage.cameras = [previewCam];
+			stageCache.set(newName, newStage);
+		}
+
+		if (stage != null)
+			gameplayContainer.remove(stage, true);
+
+		// Keep the stage behind the characters
+		gameplayContainer.insert(0, newStage);
+		stage = newStage;
+	}
+
 	function getCamTarget(char:Dynamic):Dynamic {
 		var camChar:Dynamic = null;
 		try { camChar = char.getCameraCharacter(); } catch(e:Dynamic) {}
@@ -497,114 +766,77 @@ class PreviewCamera
 
 	function updateCamera(elapsed:Float):Void
 	{
-		var targetX:Float, targetY:Float;
-
-		var dadTarget = getCamTarget(dad);
-		var bfTarget = getCamTarget(boyfriend);
-
-		var dadMid = dadTarget.getMidpoint();
-		var bfMid = bfTarget.getMidpoint();
-
-		var dadTargetX = dadMid.x + 150 + dadTarget.cameraOffset[0] + stage.p2_Cam_Offset.x;
-		var dadTargetY = dadMid.y - 100 + dadTarget.cameraOffset[1] + stage.p2_Cam_Offset.y;
-
-		var bfTargetX = bfMid.x - 100 + stage.p1_Cam_Offset.x + bfTarget.cameraOffset[0];
-		var bfTargetY = bfMid.y - 100 + stage.p1_Cam_Offset.y + bfTarget.cameraOffset[1];
-
-		var centerTargetX = (dadTargetX + bfTargetX) * 0.5;
-		var centerTargetY = (dadTargetY + bfTargetY) * 0.5;
-
-		if (turnDad > 0.5) {
-			targetX = dadTargetX;
-			targetY = dadTargetY;
-		} else if (turnBf > 0.5) {
-			targetX = bfTargetX;
-			targetY = bfTargetY;
-		} else if (centerCamera) {
-			targetX = centerTargetX;
-			targetY = centerTargetY;
+		var curStepVal:Float = 0.0;
+		if (state != null) {
+			curStepVal = state.curStep;
 		} else {
-			targetX = bfTargetX;
-			targetY = bfTargetY;
+			curStepVal = atoms.TimeUtils.getBeatFromTime(Conductor.songPosition) * 4.0;
 		}
+		if (curStepVal < 0) curStepVal = 0;
 
-		var targetSingOffsetX = 0.0;
-		var targetSingOffsetY = 0.0;
-		var singOffset = 50.0;
-		function applyTracking(char:Dynamic):Void
-		{
-			var trackChar = getCamTarget(char);
-			var animName = '';
-			try { animName = trackChar.curAnimName().toLowerCase(); } catch(e:Dynamic) {
-				try { animName = trackChar.animation.curAnim.name.toLowerCase(); } catch(e2:Dynamic) {}
-			}
-			if (animName.indexOf('singleft') != -1) targetSingOffsetX -= singOffset;
-			else if (animName.indexOf('singright') != -1) targetSingOffsetX += singOffset;
-			else if (animName.indexOf('singup') != -1) targetSingOffsetY -= singOffset;
-			else if (animName.indexOf('singdown') != -1) targetSingOffsetY += singOffset;
-		}
-		if (trackDad) {
-			applyTracking(dad);
-		}
-		if (trackBf) {
-			applyTracking(boyfriend);
-		}
+		var targetPoint = camera.utilities.CameraUtilities.getChartCameraTarget(
+			boyfriend, dad, gf, stage, PlayState.SONG, curStepVal,
+			getModifier("followChart", 0.0),
+			getModifier("cameracenter", 1.0) >= 0.5,
+			getModifier("turnDad", 0.0),
+			getModifier("turnBf", 0.0)
+		);
+		var targetX = targetPoint.x;
+		var targetY = targetPoint.y;
+		targetPoint.put();
 
+		var dadSing = camera.utilities.CameraUtilities.getSingOffset(dad, getModifier("trackSingDirections_dad", getModifier("trackSingDirections", 0.0)));
+		var bfSing = camera.utilities.CameraUtilities.getSingOffset(boyfriend, getModifier("trackSingDirections_bf", getModifier("trackSingDirections", 0.0)));
+		var targetSingOffsetX = dadSing.x + bfSing.x;
+		var targetSingOffsetY = dadSing.y + bfSing.y;
+		var targetSingAngle = dadSing.angle + bfSing.angle;
+
+		var cameraFly = getModifier("cameraFly", 0.0);
 		if (cameraFly > 0) {
 			var time = Conductor.songPosition / 1000.0;
 			targetX += Math.sin(time * 2) * 50 * cameraFly;
 			targetY += Math.sin(time * 4) * 25 * cameraFly;
 		}
 
-		var singLerpVal = 0.15 * (FlxG.elapsed / (1 / 60));
-		if (singLerpVal > 1) singLerpVal = 1;
-		currentSingOffsetX = FlxMath.lerp(currentSingOffsetX, targetSingOffsetX, singLerpVal);
-		currentSingOffsetY = FlxMath.lerp(currentSingOffsetY, targetSingOffsetY, singLerpVal);
-		
-		var desiredScrollX = (targetX - 1280 * 0.5) + currentSingOffsetX;
-		var finalTargetY = (targetY - 720 * 0.5) + currentSingOffsetY;
-
-		// Recover base scroll
-		var baseScrollX = previewCam.scroll.x - lastOffsetX;
-		var baseScrollY = previewCam.scroll.y - lastOffsetY;
-
-		var lerpVal:Float = lerpSpeed * FlxG.elapsed * 60;
-		if (lerpVal > 1) lerpVal = 1;
-		
-		var currentOffsetX = modPosX + modBumpX;
-		var currentOffsetY = modPosY + modBumpY;
-
-		previewCam.scroll.x = FlxMath.lerp(baseScrollX, desiredScrollX, lerpVal) + currentOffsetX;
-		previewCam.scroll.y = FlxMath.lerp(baseScrollY, finalTargetY, lerpVal) + currentOffsetY;
-		
-		lastOffsetX = currentOffsetX;
-		lastOffsetY = currentOffsetY;
-
 		var defaultZoom = stage != null ? stage.camZoom : 1.0;
-		var targetZoomBase = defaultZoom;
-		var currentExtraZoom = (modZoom - 1.0) * defaultZoom + modBump;
-		var baseZoom = previewCam.zoom - lastExtraZoom;
-		
-		previewCam.zoom = FlxMath.lerp(baseZoom, targetZoomBase, (FlxG.elapsed * 3) * lerpSpeed) + currentExtraZoom;
-		lastExtraZoom = currentExtraZoom;
+		camera.utilities.CameraUtilities.applyCameraTransform(
+			previewCam,
+			function(id, def) return getModifier(id, def),
+			targetX, targetY,
+			targetSingOffsetX, targetSingOffsetY, targetSingAngle,
+			transformState,
+			elapsed, defaultZoom, lerpSpeed,
+			false
+		);
+	}
 
-		var currentExtraAngle = modAngle + modBumpAngle;
-		var baseAngle = previewCam.angle - lastExtraAngle;
-		
-		previewCam.angle = FlxMath.lerp(baseAngle, 0, (FlxG.elapsed * 3) * lerpSpeed) + currentExtraAngle;
-		lastExtraAngle = currentExtraAngle;
+	inline function copyColorSwap(target:Dynamic, source:EditorNote):Void
+	{
+		if (source != null && target != null && target.colorSwap != null)
+		{
+			var strum:StrumNote = Std.isOfType(target, StrumNote) ? cast target : null;
+			var defAff:Dynamic = strum != null ? Reflect.field(strum, "defaultAffectedByColor") : null;
+			var globalAffected:Bool = strum != null ? (defAff == true || strum.affectedbycolor) : (target.affectedbycolor == true);
 
-		dadMid.put();
-		bfMid.put();
-		
-		var chars = [dad, boyfriend, gf];
-		for (char in chars) {
-			if (char != null && char.animation.curAnim != null && char.animation.curAnim.name.startsWith('sing')) {
-				char.holdTimer += FlxG.elapsed;
-				if (char.holdTimer >= Conductor.stepCrochet * 0.004) {
-					char.dance();
-					char.holdTimer = 0;
+			if (globalAffected)
+			{
+				var col:Array<Float> = (source.customNoteColor != null) ? source.customNoteColor : (source.noteColor != null ? source.noteColor : (source.colorSwap != null ? [source.colorSwap.r, source.colorSwap.g, source.colorSwap.b] : null));
+				if (col != null)
+				{
+					target.colorSwap.r = col[0];
+					target.colorSwap.g = col[1];
+					target.colorSwap.b = col[2];
+					target.shader = target.colorSwap.shader;
+					if (strum != null) strum.affectedbycolor = true;
 				}
+			}
+			else
+			{
+				target.colorSwap.r = 255;
+				target.colorSwap.g = 0;
+				target.colorSwap.b = 0;
+				target.shader = null;
+				if (strum != null) strum.affectedbycolor = false;
 			}
 		}
 	}
@@ -615,10 +847,11 @@ class PreviewCamera
 
 		var songPos:Float = Conductor.songPosition;
 
-		// Spool notes from unspawnNotes to active group
-		while (unspawnNotes.length > 0 && unspawnNotes[0].strumTime - songPos < 1500)
+		// Spool notes from unspawnNotes to active group - Optimized O(1) index increment
+		while (unspawnIndex < unspawnNotes.length && unspawnNotes[unspawnIndex].strumTime - songPos < 1500)
 		{
-			var note = unspawnNotes.shift();
+			var note = unspawnNotes[unspawnIndex];
+			unspawnIndex++;
 			if (note.isSustainNote) notes.insert(0, note);
 			else notes.add(note);
 		}
@@ -655,6 +888,16 @@ class PreviewCamera
 				var animIndex = Std.int(Math.abs(note.noteData)) % keyCount;
 				var singAnim:String = NoteVariables.characterAnimations[keyCount - 1][animIndex];
 
+				// Apply altAnim from section (matching PlayState logic)
+				if (!note.mustPress)
+				{
+					var curBeat = atoms.TimeUtils.getBeatFromTime(songPos);
+					var secIndex = Std.int(curBeat / 4.0);
+					var sec = (PlayState.SONG != null && PlayState.SONG.notes != null && secIndex >= 0 && secIndex < PlayState.SONG.notes.length) ? PlayState.SONG.notes[secIndex] : null;
+					if (sec != null && sec.altAnim)
+						singAnim += '-alt';
+				}
+
 				playAnimOnNote(parentChar, note, singAnim);
 
 				var strumLine = note.mustPress ? 1 : 0;
@@ -664,31 +907,86 @@ class PreviewCamera
 				{
 					spr.playAnim('confirm', true);
 					spr.resetAnim = 0.2;
+					copyColorSwap(spr, note);
 				}
 
 				note.wasGoodHit = true;
+
+				if (!note.isSustainNote)
+				{
+					note.visible = false;
+					note.kill();
+					return;
+				}
 			}
 
-			if (note.isSustainNote && songPos >= note.strumTime)
+			if (note.isSustainNote)
 			{
-				var downscroll = Options.getData("downscroll") == true;
-				var clipHeight = note.frameHeight * (1 - ((songPos - note.strumTime) / Conductor.stepCrochet));
-				if (clipHeight > 0 && note.frameHeight > 0 && note.frameWidth > 0)
+				if (songPos >= note.strumTime)
 				{
-					if (downscroll) note.clipRect = new flixel.math.FlxRect(0, note.frameHeight - clipHeight, note.frameWidth, clipHeight);
-					else note.clipRect = new flixel.math.FlxRect(0, 0, note.frameWidth, clipHeight);
+					var strumLine = note.mustPress ? 1 : 0;
+					var strumLen = note.mustPress ? playerStrumLen : enemyStrumLen;
+					var spr = cast(strumLines[strumLine][Std.int(Math.abs(note.noteData)) % strumLen], StrumNote);
+					if (spr != null)
+					{
+						spr.playAnim('confirm', true);
+						spr.resetAnim = 0.15;
+						copyColorSwap(spr, note);
+					}
+
+					var downscroll = Options.getData("downscroll") == true;
+					if (note.frameHeight > 0 && note.frameWidth > 0)
+					{
+						if (note.sustainClipRect == null)
+							note.sustainClipRect = new flixel.math.FlxRect(0, 0, note.frameWidth, note.frameHeight);
+						else
+							note.sustainClipRect.set(0, 0, note.frameWidth, note.frameHeight);
+
+						if (downscroll)
+						{
+							note.sustainClipRect.height = (coolStrum.y + (coolStrum.height / 2) - note.y) / note.scale.y;
+							note.sustainClipRect.y = note.frameHeight - note.sustainClipRect.height;
+						}
+						else
+						{
+							note.sustainClipRect.y = (coolStrum.y + (coolStrum.height / 2) - note.y) / note.scale.y;
+							note.sustainClipRect.height -= note.sustainClipRect.y;
+						}
+						note.clipRect = note.sustainClipRect;
+					}
+					else
+					{
+						note.visible = false;
+						note.kill();
+						return;
+					}
+
+					if (note.clipRect != null && note.clipRect.height <= 0)
+					{
+						note.visible = false;
+						note.kill();
+						return;
+					}
 				}
 				else
 				{
+					note.clipRect = null;
+				}
+
+				var noteDuration:Float = !Math.isNaN(note.sustainMs) && note.sustainMs > 0 ? note.sustainMs : Conductor.stepCrochet;
+				if (songPos >= note.strumTime + noteDuration)
+				{
+					note.visible = false;
 					note.kill();
 					return;
 				}
 			}
 			else
 			{
-				var killTime = note.strumTime + (note.isSustainNote ? Conductor.stepCrochet : 0);
-				if (songPos >= killTime)
+				note.clipRect = null;
+				if (songPos >= note.strumTime + Conductor.safeZoneOffset)
 				{
+					note.visible = false;
 					note.kill();
 					return;
 				}
@@ -715,9 +1013,9 @@ class PreviewCamera
 	public function beatHit():Void
 	{
 		if (stage != null) stage.beatHit();
-		danceChar(dad);
-		danceChar(boyfriend);
-		danceChar(gf);
+		danceCharacter(dad);
+		danceCharacter(boyfriend);
+		danceCharacter(gf);
 	}
 	public function destroy():Void
 	{

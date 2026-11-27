@@ -4,16 +4,24 @@ import flixel.FlxG;
 import flixel.FlxSprite;
 import flixel.graphics.frames.FlxAtlasFrames;
 import flixel.math.FlxMath;
+import flixel.math.FlxRect;
 import game.Conductor;
 import game.StrumNote;
 import utilities.NoteVariables;
 import utilities.Options;
+import utilities.CoolUtil;
+import shaders.ColorSwap;
+import shaders.NoteColors;
 import Paths;
 import states.PlayState;
 import openfl.Assets;
+import atoms.TimeUtils;
+using StringTools;
 
 class EditorNote extends FlxSprite
 {
+	public static final SCALE_MULT:Float = 1.474;
+
 	public var strumTime:Float = 0;
 	public var mustPress:Bool = false;
 	public var noteData:Int = 0;
@@ -21,11 +29,26 @@ class EditorNote extends FlxSprite
 	public var wasGoodHit:Bool = false;
 	public var isSustainNote:Bool = false;
 	public var sustainLength:Float = 0;
+	public var sustainMs:Float = Math.NaN;
+	public var correctionOffset:Float = 0;
+	public var sustainClipRect:FlxRect;
+	public var parentNote:EditorNote;
+	public var sustains:Array<EditorNote> = [];
 	public var speed:Float = 1;
 	public var modAngle:Float = 0;
 	public var isHoldEnd:Bool = false;
 	public var character:Int = 0;
 	public var characters:Array<Int> = [];
+
+	// ColorSwap and affectedbycolor support
+	public var colorSwap:ColorSwap;
+	public var affectedbycolor:Bool = false;
+	public var customNoteColor:Array<Float> = null;
+	public var noteColor:Array<Float> = null;
+	public var arrow_Type:String = "default";
+
+	public static var customNoteDominantColorCache:Map<String, Array<Float>> = new Map();
+	public static var arrowConfigCache:Map<String, Array<String>> = new Map();
 
 	var ui_settings:Array<String>;
 	var mania_size:Array<String>;
@@ -47,6 +70,7 @@ class EditorNote extends FlxSprite
 		this.isHoldEnd = isHoldEnd;
 		this.character = character;
 		this.characters = (characters != null) ? characters : [];
+		this.arrow_Type = (arrowType != null && arrowType != "") ? arrowType : "default";
 
 		var song = PlayState.SONG;
 		var uiSkin:String = song != null ? (song.ui_Skin != null ? song.ui_Skin : "default") : "default";
@@ -55,8 +79,8 @@ class EditorNote extends FlxSprite
 		x += 100;
 		y = -2000;
 
-		// Load spritesheet (same logic as Note.getFrames but without PlayState.instance.types)
-		frames = loadFrames(arrowType, uiSkin);
+		// Load spritesheet
+		frames = loadFrames(this.arrow_Type, uiSkin);
 
 		var animationName:String = NoteVariables.animationDirections[localKeyCount - 1][noteData];
 		animation.addByPrefix("default", '${animationName}0', 24);
@@ -67,17 +91,7 @@ class EditorNote extends FlxSprite
 		var uiMult = Std.parseFloat(ui_settings[2]);
 		var lmaoStuff:Float = uiScale * (uiMult - Std.parseFloat(mania_size[localKeyCount - 1]));
 
-		if (isSustainNote)
-		{
-			var baseSustainScale:Float = uiScale * (uiMult - Std.parseFloat(mania_size[3]));
-			var speedMult:Float = FlxMath.roundDecimal(speed, 2);
-			var verticalScale:Float = baseSustainScale * (Conductor.stepCrochet / 100) * 1.5 * speedMult;
-			scale.set(lmaoStuff, verticalScale);
-		}
-		else
-		{
-			scale.set(lmaoStuff, lmaoStuff);
-		}
+		scale.set(lmaoStuff, lmaoStuff);
 
 		if (isSustainNote)
 		{
@@ -106,27 +120,195 @@ class EditorNote extends FlxSprite
 
 		updateHitbox();
 		centerOffsets();
+
+		// Apply ColorSwap and affectedbycolor matching PlayState logic
+		if (!isSustainNote)
+		{
+			var arrowConfig = loadArrowConfig(this.arrow_Type, uiSkin);
+			if (arrowConfig != null && arrowConfig.length > 5 && arrowConfig[5] != null && arrowConfig[5].trim().toLowerCase() == "true")
+				affectedbycolor = true;
+
+			if (Options.getData("forceSkinShader_" + uiSkin) == true)
+				affectedbycolor = true;
+
+			var noteSaturation:Float = (arrowConfig != null && arrowConfig.length > 6 && arrowConfig[6] != null) ? Std.parseFloat(arrowConfig[6]) : 0.0;
+			var noteBrightness:Float = (arrowConfig != null && arrowConfig.length > 7 && arrowConfig[7] != null) ? Std.parseFloat(arrowConfig[7]) : 0.0;
+
+			applyNoteColor(animationName, noteSaturation, noteBrightness, uiSkin);
+		}
+	}
+
+	public function applyNoteColor(animName:String, noteSaturation:Float = 0.0, noteBrightness:Float = 0.0, uiSkin:String = "default"):Void
+	{
+		var customCol:Array<Float> = null;
+		if (arrow_Type != null && arrow_Type != "" && arrow_Type != "default") {
+			customCol = getCustomNoteColor(animName, uiSkin);
+		}
+		this.customNoteColor = customCol;
+
+		var nColor:Array<Float> = null;
+		if (affectedbycolor && customCol != null) {
+			nColor = customCol;
+		}
+		if (nColor == null) {
+			nColor = cast NoteColors.getNoteColor(animName);
+		}
+		this.noteColor = (customCol != null) ? customCol : nColor;
+
+		var noteColorKey:String = (affectedbycolor && this.noteColor != null ? Std.string(this.noteColor) : "default") + "_" + noteSaturation + "_" + noteBrightness;
+
+		if (!ColorSwap.colorSwapCache.exists(noteColorKey))
+			ColorSwap.colorSwapCache.set(noteColorKey, new ColorSwap());
+		colorSwap = ColorSwap.colorSwapCache.get(noteColorKey);
+
+		if (colorSwap != null) {
+			if (affectedbycolor && this.noteColor != null) {
+				colorSwap.r = this.noteColor[0];
+				colorSwap.g = this.noteColor[1];
+				colorSwap.b = this.noteColor[2];
+			} else {
+				colorSwap.r = 255;
+				colorSwap.g = 0;
+				colorSwap.b = 0;
+			}
+			if (Reflect.hasField(colorSwap, "saturation"))
+				Reflect.setProperty(colorSwap, "saturation", noteSaturation);
+			if (Reflect.hasField(colorSwap, "brightness"))
+				Reflect.setProperty(colorSwap, "brightness", noteBrightness);
+		}
+
+		var isIdent:Bool = false;
+		if (colorSwap != null)
+		{
+			var idField = Reflect.field(colorSwap, "isIdentity");
+			if (idField != null)
+				isIdent = Reflect.callMethod(colorSwap, idField, []);
+		}
+		shader = (affectedbycolor || noteSaturation != 0 || noteBrightness != 0) && colorSwap != null && !isIdent ? colorSwap.shader : null;
+	}
+
+	public function getCustomNoteColor(?animName:String, uiSkin:String = "default"):Array<Float>
+	{
+		if (arrow_Type == null || arrow_Type == "" || arrow_Type == "default")
+			return null;
+
+		var directionName:String = animName != null ? animName : (animation != null && animation.curAnim != null ? animation.curAnim.name : "");
+		var cacheKey:String = '${arrow_Type}_${uiSkin}_$directionName';
+
+		if (customNoteDominantColorCache.exists(cacheKey))
+			return customNoteDominantColorCache.get(cacheKey);
+
+		try {
+			useFramePixels = true;
+			if (framePixels != null && frameWidth > 0 && frameHeight > 0) {
+				var domInt:Int = CoolUtil.dominantColorFrame(this);
+				if (domInt != 0 && (domInt & 0x00FFFFFF) != 0) {
+					var flxCol = flixel.util.FlxColor.fromInt(domInt);
+					var colArray:Array<Float> = [flxCol.red, flxCol.green, flxCol.blue];
+					customNoteDominantColorCache.set(cacheKey, colArray);
+					return colArray;
+				}
+			}
+		} catch (e:Dynamic) {}
+
+		if (frames != null && frames.frames != null && frames.frames.length > 0) {
+			for (fr in frames.frames) {
+				if (fr != null && fr.parent != null && fr.parent.bitmap != null && fr.frame != null && fr.frame.width > 2 && fr.frame.height > 2) {
+					var rect = fr.frame;
+					var domFunc:Dynamic = Reflect.field(CoolUtil, "extractDominantColorFromRect");
+					var domInt:Int = 0;
+					if (domFunc != null) {
+						domInt = domFunc(
+							fr.parent.bitmap,
+							Std.int(rect.x), Std.int(rect.y), Std.int(rect.width), Std.int(rect.height)
+						);
+					}
+					if (domInt != 0 && (domInt & 0x00FFFFFF) != 0) {
+						var flxCol = flixel.util.FlxColor.fromInt(domInt);
+						var colArray:Array<Float> = [flxCol.red, flxCol.green, flxCol.blue];
+						customNoteDominantColorCache.set(cacheKey, colArray);
+						return colArray;
+					}
+				}
+			}
+		}
+		return null;
+	}
+
+	public static function loadArrowConfig(arrow_Type:String, skin:String):Array<String>
+	{
+		var cacheKey = '$arrow_Type|$skin';
+		if (arrowConfigCache.exists(cacheKey)) return arrowConfigCache.get(cacheKey);
+
+		var capType = arrow_Type != null && arrow_Type.length > 0 ? (arrow_Type.charAt(0).toUpperCase() + arrow_Type.substr(1)) : arrow_Type;
+		var lowerType = arrow_Type != null ? arrow_Type.toLowerCase() : arrow_Type;
+		var candidates:Array<String> = [
+			'ui skins/$skin/$arrow_Type', 'ui skins/$skin/$lowerType', 'ui skins/$skin/$capType',
+			'ui skins/default/$arrow_Type', 'ui skins/default/$lowerType', 'ui skins/default/$capType',
+			'ui skins/default/default'
+		];
+
+		for (i in 0...candidates.length - 1) {
+			if (Assets.exists(Paths.txt(candidates[i]))) {
+				var res = CoolUtil.coolTextFile(Paths.txt(candidates[i]));
+				arrowConfigCache.set(cacheKey, res);
+				return res;
+			}
+		}
+
+		var def = CoolUtil.coolTextFile(Paths.txt(candidates[candidates.length - 1]));
+		arrowConfigCache.set(cacheKey, def);
+		return def;
+	}
+
+	public static function usesPreciseSustains(skin:String):Bool
+	{
+		return (skin == null ? "" : skin.toLowerCase()) != "pixel";
+	}
+
+	public function segmentMs():Float
+	{
+		if (!Math.isNaN(sustainMs) && sustainMs > 0)
+			return sustainMs;
+		return TimeUtils.getStepDurationAt(strumTime);
+	}
+
+	public function applySustainHeight(segMs:Float, spd:Float):Void
+	{
+		var song = PlayState.SONG;
+		var skin = (song != null && song.ui_Skin != null) ? song.ui_Skin : "default";
+		if (usesPreciseSustains(skin))
+		{
+			scale.y = (0.45 * segMs * Math.abs(spd)) / frameHeight;
+			updateHitbox();
+			centerOffsets();
+			if (antialiasing)
+				scale.y += 1 / frameHeight;
+		}
+		else
+		{
+			scale.y = scale.x * segMs / 100 * SCALE_MULT * spd;
+			updateHitbox();
+			centerOffsets();
+		}
 	}
 
 	public function calculateY(myStrum:StrumNote):Void
 	{
 		var strumY:Float = myStrum.y;
-		var downscroll = Options.getData("downscroll") == true;
-		y = strumY;
+		var downscroll:Bool = Options.getData("downscroll") == true;
+		var posMath:Float = 0.45 * (Conductor.songPosition - strumTime) * FlxMath.roundDecimal(speed, 2);
 
-		if (isSustainNote)
+		if (!downscroll)
 		{
-			if (downscroll)
-				y -= (frameHeight * scale.y) - swagWidth;
-			else
-				y += (frameHeight * scale.y) - swagWidth;
+			y = strumY - posMath;
+			return;
 		}
 
-		var posMath:Float = 0.45 * (Conductor.songPosition - strumTime) * FlxMath.roundDecimal(speed, 2);
-		if (!downscroll)
-			y -= posMath;
-		else
-			y += posMath;
+		y = strumY + correctionOffset + posMath;
+
+		if (isSustainNote)
+			y -= (frameHeight * scale.y) - swagWidth;
 	}
 
 	public function calculateCanBeHit():Void

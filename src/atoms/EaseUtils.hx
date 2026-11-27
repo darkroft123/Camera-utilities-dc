@@ -15,9 +15,9 @@ class EaseUtils
 			case "quadin": flixel.tweens.FlxEase.quadIn;
 			case "quadout": flixel.tweens.FlxEase.quadOut;
 			case "quadinout": flixel.tweens.FlxEase.quadInOut;
-			case "cubicin": flixel.tweens.FlxEase.cubeIn;
-			case "cubicout": flixel.tweens.FlxEase.cubeOut;
-			case "cubicinout": flixel.tweens.FlxEase.cubeInOut;
+			case "cubicin" | "cubein": flixel.tweens.FlxEase.cubeIn;
+			case "cubicout" | "cubeout": flixel.tweens.FlxEase.cubeOut;
+			case "cubicinout" | "cubeinout": flixel.tweens.FlxEase.cubeInOut;
 			case "quartin": flixel.tweens.FlxEase.quartIn;
 			case "quartout": flixel.tweens.FlxEase.quartOut;
 			case "quartinout": flixel.tweens.FlxEase.quartInOut;
@@ -36,9 +36,34 @@ class EaseUtils
 			case "bouncein": flixel.tweens.FlxEase.bounceIn;
 			case "bounceout": flixel.tweens.FlxEase.bounceOut;
 			case "bounceinout": flixel.tweens.FlxEase.bounceInOut;
-			case "circin": flixel.tweens.FlxEase.circIn;
-			case "circout": flixel.tweens.FlxEase.circOut;
-			case "circinout": flixel.tweens.FlxEase.circInOut;
+			case "circin":
+				function(t:Float):Float {
+					if (t <= 0.0) return 0.0;
+					if (t >= 1.0) return 1.0;
+					var inner = 1.0 - t * t;
+					return -(Math.sqrt(inner > 0 ? inner : 0) - 1.0);
+				};
+			case "circout":
+				function(t:Float):Float {
+					if (t <= 0.0) return 0.0;
+					if (t >= 1.0) return 1.0;
+					var diff = t - 1.0;
+					var inner = 1.0 - diff * diff;
+					return Math.sqrt(inner > 0 ? inner : 0);
+				};
+			case "circinout":
+				function(t:Float):Float {
+					if (t <= 0.0) return 0.0;
+					if (t >= 1.0) return 1.0;
+					if (t <= 0.5) {
+						var inner = 1.0 - t * t * 4.0;
+						return (Math.sqrt(inner > 0 ? inner : 0) - 1.0) / -2.0;
+					} else {
+						var diff = t * 2.0 - 2.0;
+						var inner = 1.0 - diff * diff;
+						return (Math.sqrt(inner > 0 ? inner : 0) + 1.0) / 2.0;
+					}
+				};
 			case "elasticin": flixel.tweens.FlxEase.elasticIn;
 			case "elasticout": flixel.tweens.FlxEase.elasticOut;
 			case "elasticinout": flixel.tweens.FlxEase.elasticInOut;
@@ -48,7 +73,9 @@ class EaseUtils
 			case "smootherstepin": flixel.tweens.FlxEase.smootherStepIn;
 			case "smootherstepout": flixel.tweens.FlxEase.smootherStepOut;
 			case "smootherstepinout": flixel.tweens.FlxEase.smootherStepInOut;
-			case "classic": function(t:Float) return 1 - Math.pow(1 - 0.04, t * 60);
+			case "classic":
+				var _classicMax:Float = 1 - Math.pow(1 - 0.04, 60);
+				function(t:Float) return (1 - Math.pow(1 - 0.04, t * 60)) / _classicMax;
 			default: flixel.tweens.FlxEase.linear;
 		}
 		_cache.set(lowerName, ease);
@@ -56,7 +83,7 @@ class EaseUtils
 	}
 
 	public static var list:Array<String> = [
-		"linear", "quadOut", "quadIn", "quadInOut", "cubicOut", "cubicIn", "cubicInOut",
+		"linear", "quadOut", "quadIn", "quadInOut", "cubicOut", "cubicIn", "cubicInOut", "cubeOut", "cubeIn", "cubeInOut",
 		"quartOut", "quartIn", "quartInOut", "quintOut", "quintIn", "quintInOut",
 		"sineOut", "sineIn", "sineInOut", "expoOut", "expoIn", "expoInOut",
 		"backOut", "backIn", "backInOut", "bounceOut", "bounceIn", "bounceInOut",

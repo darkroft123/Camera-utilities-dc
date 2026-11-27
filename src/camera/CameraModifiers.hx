@@ -1,70 +1,39 @@
 package camera;
 
-import flixel.FlxG;
-import pages.ModchartEditor;
+import camera.Modifier;
 import camera.ModifierRegistry;
 
 class CameraModifiers
 {
 	public static function init():Void
 	{
-		ModifierRegistry.register("cameraZoom", "Camera Zoom", 1.0, function(value:Float, state:ModchartEditor) {
-			if (state.editorPreview != null) state.editorPreview.modZoom = value;
-		});
-
-		ModifierRegistry.register("cameraBump", "Camera Bump", 0.0, function(value:Float, state:ModchartEditor) {
-			if (state.editorPreview != null) state.editorPreview.modBump = value;
-		});
-		ModifierRegistry.register("cameraBumpX", "Camera Bump X", 0.0, function(value:Float, state:ModchartEditor) {
-			if (state.editorPreview != null) state.editorPreview.modBumpX = value;
-		});
-		ModifierRegistry.register("cameraBumpY", "Camera Bump Y", 0.0, function(value:Float, state:ModchartEditor) {
-			if (state.editorPreview != null) state.editorPreview.modBumpY = value;
-		});
-		ModifierRegistry.register("cameraBumpAngle", "Camera Bump Angle", 0.0, function(value:Float, state:ModchartEditor) {
-			if (state.editorPreview != null) state.editorPreview.modBumpAngle = value;
-		});
-		ModifierRegistry.register("cameracenter", "Camera Center", 1.0, function(value:Float, state:ModchartEditor) {
-			if (state.editorPreview != null) state.editorPreview.centerCamera = (value >= 0.5);
-		});
-
-		ModifierRegistry.register("turnDad", "Turn Dad", 0.0, function(value:Float, state:ModchartEditor) {
-			if (state.editorPreview != null) state.editorPreview.turnDad = value;
-		});
-
-		ModifierRegistry.register("turnBf", "Turn BF", 0.0, function(value:Float, state:ModchartEditor) {
-			if (state.editorPreview != null) state.editorPreview.turnBf = value;
-		});
-
-		ModifierRegistry.register("trackSingDirections", "Track Both Singing", 0.0, function(value:Float, state:ModchartEditor) {
-			if (state.editorPreview != null && value >= 0.5) {
-				state.editorPreview.trackDad = true;
-				state.editorPreview.trackBf = true;
-			}
-		});
-
-		ModifierRegistry.register("trackSingDirections_dad", "Track Dad Singing", 0.0, function(value:Float, state:ModchartEditor) {
-			if (state.editorPreview != null && value >= 0.5) state.editorPreview.trackDad = true;
-		});
-
-		ModifierRegistry.register("trackSingDirections_bf", "Track BF Singing", 0.0, function(value:Float, state:ModchartEditor) {
-			if (state.editorPreview != null && value >= 0.5) state.editorPreview.trackBf = true;
-		});
-
-		ModifierRegistry.register("cameraFly", "Camera Fly (Infinity)", 0.0, function(value:Float, state:ModchartEditor) {
-			if (state.editorPreview != null) state.editorPreview.cameraFly = value;
-		});
-
-		ModifierRegistry.register("cameraAngle", "Camera Angle", 0.0, function(value:Float, state:ModchartEditor) {
-			if (state.editorPreview != null) state.editorPreview.modAngle = value;
-		});
-
-		ModifierRegistry.register("cameraPosX", "Camera Position X", 0.0, function(value:Float, state:ModchartEditor) {
-			if (state.editorPreview != null) state.editorPreview.modPosX = value;
-		});
-
-		ModifierRegistry.register("cameraPosY", "Camera Position Y", 0.0, function(value:Float, state:ModchartEditor) {
-			if (state.editorPreview != null) state.editorPreview.modPosY = value;
-		});
+		// Default camera modifier instances (following loadDefaultModifiers() in ModTable.hx)
+		ModifierRegistry.add(new CameraZoomModifier());
+		ModifierRegistry.add(new CameraBumpModifier());
+		ModifierRegistry.add(new CameraBumpXModifier());
+		ModifierRegistry.add(new CameraBumpYModifier());
+		ModifierRegistry.add(new CameraBumpAngleModifier());
+		ModifierRegistry.add(new ShakeBumpModifier("shakebumpmodifier"));
+		ModifierRegistry.add(new ShakeBumpModifier("shakeBump"));
+		ModifierRegistry.add(new CameraCenterModifier());
+		ModifierRegistry.add(new FollowChartModifier());
+		ModifierRegistry.add(new TurnDadModifier());
+		ModifierRegistry.add(new TurnBfModifier());
+		ModifierRegistry.add(new TrackSingModifier("trackSingDirections"));
+		ModifierRegistry.add(new TrackSingModifier("trackSingDirections_dad"));
+		ModifierRegistry.add(new TrackSingModifier("trackSingDirections_bf"));
+		ModifierRegistry.add(new CameraFlyModifier());
+		ModifierRegistry.add(new CameraAngleModifier());
+		ModifierRegistry.add(new CameraPosXModifier());
+		ModifierRegistry.add(new CameraPosYModifier());
+		ModifierRegistry.add(new CameraPerlinModifier());
+		ModifierRegistry.add(new CameraPerlinSpeedModifier());
+		ModifierRegistry.add(new CameraPerlinXModifier());
+		ModifierRegistry.add(new CameraPerlinYModifier());
+		ModifierRegistry.add(new CameraPerlinAngleModifier());
+		ModifierRegistry.add(new StopFollowModifier());
+		ModifierRegistry.add(new CameraScaleModifier());
+		ModifierRegistry.add(new CameraScaleXModifier());
+		ModifierRegistry.add(new CameraScaleYModifier());
 	}
 }

@@ -13,6 +13,7 @@ import pages.ModchartEditor;
 import camera.ModchartData;
 import camera.ModifierRegistry;
 import atoms.Styles;
+import ui.FlxScrollableDropDownMenu;
 
 class ModifyModifierPopup extends FlxSubState
 {
@@ -25,7 +26,7 @@ class ModifyModifierPopup extends FlxSubState
 	var titleText:FlxText;
 
 	var nameInput:FlxUIInputText;
-	var modifierDropdown:FlxUIDropDownMenu;
+	var modifierDropdown:FlxScrollableDropDownMenu;
 	var descText:FlxText;
 
 	var createBtn:FlxUIButton;
@@ -89,16 +90,6 @@ class ModifyModifierPopup extends FlxSubState
 		modLabel.cameras = [cam];
 		add(modLabel);
 
-		var modLabels = FlxUIDropDownMenu.makeStrIdLabelArray(modOptions);
-		modifierDropdown = new FlxUIDropDownMenu(col2x, yOff + 38, modLabels, function(selectedId:String) {
-			selectedModifier = selectedId;
-			if (descText != null) descText.text = getModifierDescription(selectedId);
-		});
-		modifierDropdown.selectedLabel = selectedModifier;
-		modifierDropdown.scrollFactor.set(0, 0);
-		modifierDropdown.cameras = [cam];
-		add(modifierDropdown);
-
 		descText = new FlxText(px + 20, yOff + 70, POPUP_W - 40, getModifierDescription(selectedModifier), 10);
 		descText.alignment = "center";
 		descText.color = FlxColor.WHITE;
@@ -115,6 +106,16 @@ class ModifyModifierPopup extends FlxSubState
 		closeBtn.scrollFactor.set(0, 0);
 		closeBtn.cameras = [cam];
 		add(closeBtn);
+
+		var modLabels = FlxScrollableDropDownMenu.makeStrIdLabelArray(modOptions);
+		modifierDropdown = new FlxScrollableDropDownMenu(col2x, yOff + 38, modLabels, function(selectedId:String) {
+			selectedModifier = selectedId;
+			if (descText != null) descText.text = getModifierDescription(selectedId);
+		});
+		modifierDropdown.selectedLabel = selectedModifier;
+		modifierDropdown.scrollFactor.set(0, 0);
+		modifierDropdown.cameras = [cam];
+		add(modifierDropdown); // Add dropdown last so it renders on top and receives mouse events
 	}
 
 	function createModifier():Void
@@ -122,29 +123,29 @@ class ModifyModifierPopup extends FlxSubState
 		var rawName = StringTools.trim(nameInput.text);
 		if (rawName == "") rawName = selectedModifier;
 
-		var exists = false;
-		for (i in 0...parentState.loadedModifiers.length)
-		{
-			if (parentState.loadedModifiers[i].name == rawName)
-			{
-				parentState.loadedModifiers[i].modifier = selectedModifier;
-				exists = true;
-				break;
+		var finalName = rawName;
+		var count = 1;
+		var nameExists = function(n:String):Bool {
+			for (m in parentState.loadedModifiers) {
+				if (m.name == n) return true;
 			}
+			return false;
+		};
+
+		while (nameExists(finalName)) {
+			count++;
+			finalName = rawName + " (" + count + ")";
 		}
 
-		if (!exists)
-		{
-			var entry:ModifierEntry = {
-				name: rawName,
-				modifier: selectedModifier,
-				value: ModifierRegistry.getDefaultValue(selectedModifier),
-				duration: null,
-				ease: null,
-				type: "set"
-			};
-			parentState.loadedModifiers.push(entry);
-		}
+		var entry:ModifierEntry = {
+			name: finalName,
+			modifier: selectedModifier,
+			value: ModifierRegistry.getDefaultValue(selectedModifier),
+			duration: null,
+			ease: null,
+			type: "set"
+		};
+		parentState.loadedModifiers.push(entry);
 
 		parentState.buildTimelineRows();
 		close();
@@ -159,15 +160,27 @@ class ModifyModifierPopup extends FlxSubState
 			case "cameraBumpX": "Horizontal camera bump that bounces back.\nExample: 50 (moves right)";
 			case "cameraBumpY": "Vertical camera bump that bounces back.\nExample: -50 (moves up)";
 			case "cameraBumpAngle": "Rotation bump that returns to 0.\nExample: 15 (tilts right)";
+			case "shakebumpmodifier", "shakeBump": "Curved camera bump movement based on the BarrelBlur shader (sin/cos).\nExample: 5 (strength value like in the shader)";
 			case "cameracenter": "Centers the camera between both characters.\nExample: 1 (enabled), 0 (disabled)";
+			case "followChart": "Follows the song chart focus (Boyfriend, Opponent, GF) by section.\nExample: 1 (enabled), 0 (disabled)";
 			case "turnDad": "Forces the camera to focus on the opponent.\nExample: 1 (enabled), 0 (disabled)";
 			case "turnBf": "Forces the camera to focus on the player.\nExample: 1 (enabled), 0 (disabled)";
-			case "trackSingDirections_dad": "Camera pans slightly when the opponent sings.\nExample: 1 (enabled)";
-			case "trackSingDirections_bf": "Camera pans slightly when the player sings.\nExample: 1 (enabled)";
+			case "trackSingDirections": "Camera pans when characters sing.\nExample: 1 (normal 50px), 2 (Codename 30px + 2° tilt)";
+			case "trackSingDirections_dad": "Camera pans when opponent sings.\nExample: 1 (normal 50px), 2 (Codename 30px + 2° tilt)";
+			case "trackSingDirections_bf": "Camera pans when player sings.\nExample: 1 (normal 50px), 2 (Codename 30px + 2° tilt)";
 			case "cameraFly": "Camera floats in an infinity loop shape.\nExample: 1 (normal intensity), 2 (fast)";
+			case "cameraPerlin": "Global Perlin shake effect (moves X, Y and Angle like the mirror shader).\nExample: 1 (normal intensity), 2 (double intensity)";
+			case "cameraPerlinSpeed": "Speed of the Perlin noise motion.\nExample: 1.5 (default), 3.0 (fast)";
+			case "cameraPerlinX": "Horizontal Perlin noise intensity.\nExample: 0.08 (UV ratio) or 100 (pixels)";
+			case "cameraPerlinY": "Vertical Perlin noise intensity.\nExample: 0.08 (UV ratio) or 60 (pixels)";
+			case "cameraPerlinAngle": "Rotational Perlin noise intensity.\nExample: 10 (degrees)";
 			case "cameraAngle": "Tilts the screen in degrees.\nExample: 15 (right), -15 (left)";
 			case "cameraPosX": "Offsets the screen horizontally in pixels.\nExample: 100 (right)";
 			case "cameraPosY": "Offsets the screen vertically in pixels.\nExample: -100 (up)";
+			case "stopFollow" | "stopfollow": "Forces camera to freeze in its current position, ignoring character turns and moves.\nExample: 1 (enabled), 0 (disabled)";
+			case "cameraScale": "Scales camera viewport size (width & height), without stretching contents inside.\nExample: 1 (full screen), 0.8 (smaller frame), 0.5 (mini window)";
+			case "cameraScaleX": "Scales camera viewport width, without stretching contents inside.\nExample: 1 (normal 1280px), 0.8 (pillarbox/narrow viewport)";
+			case "cameraScaleY": "Scales camera viewport height, without stretching contents inside.\nExample: 1 (normal 720px), 0.7 (cinematic letterbox bars)";
 
 			default: "No description available.\nExample: N/A";
 		};

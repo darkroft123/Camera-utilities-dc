@@ -31,6 +31,7 @@ import organisms.ModifierTimeline;
 import organisms.ModifierBlock;
 
 import templates.EditorLayout;
+import flixel.addons.ui.FlxUINumericStepper;
 
 import substates.MenuDropdownSubState;
 import substates.ModifyModifierPopup;
@@ -51,6 +52,7 @@ class ModchartEditor extends MusicBeatState
 
 	public static function getColorForModifier(modName:String):FlxColor
 	{
+		if (modName == null) return flixel.util.FlxColor.GRAY;
 		var hash = 0;
 		for (i in 0...modName.length) {
 			hash = modName.charCodeAt(i) + ((hash << 5) - hash);
@@ -107,6 +109,7 @@ class ModchartEditor extends MusicBeatState
 	public var isPreviewFullscreen:Bool = false;
 
 	public var activeModifierType:String = "";
+	var lastActiveModifierType:String = null;
 	public var isDraggingBlock:Bool = false;
 	public var lastGridClickTime:Int = 0;
 	public var selectedPlacement:TimelineModifierPlacement = null;
@@ -124,7 +127,6 @@ class ModchartEditor extends MusicBeatState
 	public var editSongModLabel:FlxText;
 	public var editEventNameInput:flixel.addons.ui.FlxUIInputText;
 	public var editEventNameLabel:FlxText;
-	public var songStartPlacement:camera.ModchartData.SongStartData = null;
 	public var editDurLabel:FlxText;
 	public var editValLabel:FlxText;
 	public var editTypeLabel:FlxText;
@@ -132,8 +134,10 @@ class ModchartEditor extends MusicBeatState
 	public var editRepeatCheckbox:flixel.addons.ui.FlxUICheckBox;
 	public var editEaseTextLabel:FlxText;
 	public var editEaseTextInput:flixel.addons.ui.FlxUIInputText;
+	public var editRepeatCountStepper:flixel.addons.ui.FlxUINumericStepper;
 	public var editRepeatCountInput:flixel.addons.ui.FlxUIInputText;
 	public var editRepeatCountLabel:FlxText;
+	public var editRepeatGapStepper:flixel.addons.ui.FlxUINumericStepper;
 	public var editRepeatGapInput:flixel.addons.ui.FlxUIInputText;
 	public var editRepeatGapLabel:FlxText;
 
@@ -171,9 +175,9 @@ class ModchartEditor extends MusicBeatState
 		unrolledPlacements.sort(function(a, b) return (a.beat < b.beat) ? -1 : ((a.beat > b.beat) ? 1 : 0));
 		
 		if (evaluator == null) {
-			evaluator = new camera.utilities.ModifierEvaluator(loadedModifiers, unrolledPlacements, songStartPlacement);
+			evaluator = new camera.utilities.ModifierEvaluator(loadedModifiers, unrolledPlacements, null);
 		} else {
-			evaluator.refresh(loadedModifiers, unrolledPlacements, songStartPlacement);
+			evaluator.refresh(loadedModifiers, unrolledPlacements, null);
 		}
 	}
 
@@ -196,7 +200,7 @@ class ModchartEditor extends MusicBeatState
 		super.create();
 		FlxG.mouse.visible = true;
 
-		ModifierRegistry.definitions.clear();
+		ModifierRegistry.clear();
 		CameraModifiers.init();
 
 		// --- CNE 8-camera setup with proper ordering ---
@@ -305,13 +309,9 @@ class ModchartEditor extends MusicBeatState
 				if (!Math.isNaN(parsed) && parsed > 0) {
 					selectedPlacement.duration = parsed;
 					hasUnsavedChanges = true;
+					refreshUnrolledPlacements();
+					evaluateAllCameraData(curDecStep);
 					if (modifierTimeline != null) modifierTimeline.loadPlacements();
-				}
-			} else if (activeModifierType == "songStart" && songStartPlacement != null) {
-				var parsed = Std.parseFloat(text);
-				if (!Math.isNaN(parsed) && parsed > 0) {
-					songStartPlacement.duration = parsed;
-					hasUnsavedChanges = true;
 				}
 			}
 		};
@@ -328,13 +328,9 @@ class ModchartEditor extends MusicBeatState
 				if (!Math.isNaN(parsed)) {
 					selectedPlacement.value = parsed;
 					hasUnsavedChanges = true;
+					refreshUnrolledPlacements();
+					evaluateAllCameraData(curDecStep);
 					if (modifierTimeline != null) modifierTimeline.loadPlacements();
-				}
-			} else if (activeModifierType == "songStart" && songStartPlacement != null) {
-				var parsed = Std.parseFloat(text);
-				if (!Math.isNaN(parsed)) {
-					songStartPlacement.value = parsed;
-					hasUnsavedChanges = true;
 				}
 			}
 		};
@@ -357,7 +353,7 @@ class ModchartEditor extends MusicBeatState
 		add(editEventNameInput);
 
 
-		var rx1 = editPanelOffsetX + 220;
+		var rx1 = editPanelOffsetX + 205;
 		editRepeatCheckbox = new flixel.addons.ui.FlxUICheckBox(rx1, eScreenY + editPanelOffsetY_Base, null, null, "Repeat", 60);
 		editRepeatCheckbox.scrollFactor.set();
 		editRepeatCheckbox.cameras = [eCam];
@@ -365,56 +361,47 @@ class ModchartEditor extends MusicBeatState
 		editRepeatCheckbox.callback = function() {
 			if (selectedPlacement == null) return;
 			if (editRepeatCheckbox.checked) {
-				var rc = Std.parseInt(editRepeatCountInput.text);
-				if (rc == null || Math.isNaN(rc)) rc = 1;
-				var rg = Std.parseFloat(editRepeatGapInput.text);
-				if (Math.isNaN(rg)) rg = 1.0;
+				var rc = (editRepeatCountStepper != null) ? Std.int(editRepeatCountStepper.value) : 1;
+				if (rc < 1) rc = 1;
+				var rg = (editRepeatGapStepper != null) ? editRepeatGapStepper.value : 1.0;
+				if (Math.isNaN(rg) || rg <= 0) rg = 1.0;
 				selectedPlacement.repeat = [true, rc, rg];
 			} else {
 				selectedPlacement.repeat = null;
 			}
 			hasUnsavedChanges = true;
 			refreshUnrolledPlacements();
+			evaluateAllCameraData(curDecStep);
 			if (modifierTimeline != null) modifierTimeline.loadPlacements();
 		};
 
-		var rx3 = editPanelOffsetX + 220;
+		var rx3 = editPanelOffsetX + 205;
 		editRepeatCountLabel = new FlxText(rx3, eScreenY + editPanelOffsetY_Base + 27, 150, "Repeat count:", 10);
 		editRepeatCountLabel.scrollFactor.set();
 		editRepeatCountLabel.cameras = [eCam];
 		editRepeatCountLabel.color = 0xFFAAAAAA;
 		add(editRepeatCountLabel);
-		editRepeatCountInput = new flixel.addons.ui.FlxUIInputText(rx3, eScreenY + editPanelOffsetY_Base + 40, 40, "1", 12, FlxColor.WHITE, FlxColor.fromRGB(30, 30, 40));
-		editRepeatCountInput.scrollFactor.set();
-		editRepeatCountInput.cameras = [eCam];
-		add(editRepeatCountInput);
-		editRepeatCountInput.callback = function(text:String, action:String) {
-			if (selectedPlacement == null || !editRepeatCheckbox.checked) return;
-			var rc = Std.parseInt(text);
-			if (rc == null || Math.isNaN(rc)) rc = 1;
-			selectedPlacement.repeat[1] = rc;
-			refreshUnrolledPlacements();
-			if (modifierTimeline != null) modifierTimeline.loadPlacements();
-		};
 
-		var rx5 = editPanelOffsetX + 220;
-		editRepeatGapLabel = new FlxText(rx5, eScreenY + editPanelOffsetY_Base + 67, 150, "Beats between repeats:", 10);
+		editRepeatCountInput = new flixel.addons.ui.FlxUIInputText(0, 0, 45, "1", 12, FlxColor.WHITE, FlxColor.fromRGB(30, 30, 40));
+		editRepeatCountStepper = new flixel.addons.ui.FlxUINumericStepper(rx3, eScreenY + editPanelOffsetY_Base + 40, 1, 1, 1, 999, 0, flixel.addons.ui.FlxUINumericStepper.STACK_HORIZONTAL, editRepeatCountInput);
+		editRepeatCountStepper.name = "repeat_count";
+		editRepeatCountStepper.scrollFactor.set();
+		editRepeatCountStepper.cameras = [eCam];
+		add(editRepeatCountStepper);
+
+		var rx5 = editPanelOffsetX + 205;
+		editRepeatGapLabel = new FlxText(rx5, eScreenY + editPanelOffsetY_Base + 68, 150, "Beats between repeats:", 10);
 		editRepeatGapLabel.scrollFactor.set();
 		editRepeatGapLabel.cameras = [eCam];
 		editRepeatGapLabel.color = 0xFFAAAAAA;
 		add(editRepeatGapLabel);
-		editRepeatGapInput = new flixel.addons.ui.FlxUIInputText(rx5, eScreenY + editPanelOffsetY_Base + 80, 40, "1.0", 12, FlxColor.WHITE, FlxColor.fromRGB(30, 30, 40));
-		editRepeatGapInput.scrollFactor.set();
-		editRepeatGapInput.cameras = [eCam];
-		add(editRepeatGapInput);
-		editRepeatGapInput.callback = function(text:String, action:String) {
-			if (selectedPlacement == null || !editRepeatCheckbox.checked) return;
-			var rg = Std.parseFloat(text);
-			if (Math.isNaN(rg)) rg = 1.0;
-			selectedPlacement.repeat[2] = rg;
-			refreshUnrolledPlacements();
-			if (modifierTimeline != null) modifierTimeline.loadPlacements();
-		};
+
+		editRepeatGapInput = new flixel.addons.ui.FlxUIInputText(0, 0, 40, "1.0", 12, FlxColor.WHITE, FlxColor.fromRGB(30, 30, 40));
+		editRepeatGapStepper = new flixel.addons.ui.FlxUINumericStepper(rx5, eScreenY + editPanelOffsetY_Base + 82, 0.25, 1.0, 0.25, 128, 2, flixel.addons.ui.FlxUINumericStepper.STACK_HORIZONTAL, editRepeatGapInput);
+		editRepeatGapStepper.name = "repeat_gap";
+		editRepeatGapStepper.scrollFactor.set();
+		editRepeatGapStepper.cameras = [eCam];
+		add(editRepeatGapStepper);
 
 		saveEditBtn = new flixel.addons.ui.FlxUIButton(editPanelOffsetX, eScreenY + editPanelOffsetY_Base + 180, "Save", function() {
 			if (selectedPlacement != null) {
@@ -426,30 +413,18 @@ class ModchartEditor extends MusicBeatState
 				selectedPlacement.ease = StringTools.trim(editEaseTextInput.text);
 				
 			if (editRepeatCheckbox.checked) {
-				var rCount = Std.parseInt(editRepeatCountInput.text);
-				if (rCount == null || Math.isNaN(rCount)) rCount = 1;
-				var rGap = Std.parseFloat(editRepeatGapInput.text);
-				if (Math.isNaN(rGap)) rGap = 1.0;
+				var rCount = (editRepeatCountStepper != null) ? Std.int(editRepeatCountStepper.value) : 1;
+				if (rCount < 1) rCount = 1;
+				var rGap = (editRepeatGapStepper != null) ? editRepeatGapStepper.value : 1.0;
+				if (Math.isNaN(rGap) || rGap <= 0) rGap = 1.0;
 				selectedPlacement.repeat = [true, rCount, rGap];
-				} else {
-					selectedPlacement.repeat = null;
-				}
+			} else {
+				selectedPlacement.repeat = null;
+			}
 
 				refreshUnrolledPlacements();
+				evaluateAllCameraData(curDecStep);
 				if (modifierTimeline != null) modifierTimeline.loadPlacements();
-			} else if (activeModifierType == "songStart") {
-				var parsedDur = Std.parseFloat(editDurationInput.text);
-				songStartPlacement = {
-					eventName: editEventNameInput.text,
-					modifierRef: editSongModDropdown.selectedId,
-					value: Std.parseFloat(editValueInput.text),
-					duration: (Math.isNaN(parsedDur) ? 1 : parsedDur),
-					ease: editEaseDropdown.selectedId,
-					type: "tween"
-				};
-				if (Math.isNaN(songStartPlacement.value)) songStartPlacement.value = 0;
-				if (songStartPlacement.eventName == null || songStartPlacement.eventName == "") songStartPlacement.eventName = "cameracenter";
-				updateEditionUI();
 			}
 		});
 		saveEditBtn.scrollFactor.set();
@@ -462,6 +437,8 @@ class ModchartEditor extends MusicBeatState
 				activeModifierType = "";
 				setEditionUIVisible(false);
 				hasUnsavedChanges = true;
+				refreshUnrolledPlacements();
+				evaluateAllCameraData(curDecStep);
 				if (modifierTimeline != null) modifierTimeline.loadPlacements();
 				updateEditionUI();
 			}
@@ -483,10 +460,9 @@ class ModchartEditor extends MusicBeatState
 			if (selectedPlacement != null) {
 				selectedPlacement.ease = id;
 				hasUnsavedChanges = true;
+				refreshUnrolledPlacements();
+				evaluateAllCameraData(curDecStep);
 				if (modifierTimeline != null) modifierTimeline.loadPlacements();
-			} else if (activeModifierType == "songStart" && songStartPlacement != null) {
-				songStartPlacement.ease = id;
-				hasUnsavedChanges = true;
 			}
 		});
 		editEaseDropdown.dropDirection = flixel.addons.ui.FlxUIDropDownMenu.FlxUIDropDownMenuDropDirection.Up;
@@ -497,6 +473,8 @@ class ModchartEditor extends MusicBeatState
 			if (selectedPlacement != null) {
 				selectedPlacement.type = id;
 				hasUnsavedChanges = true;
+				refreshUnrolledPlacements();
+				evaluateAllCameraData(curDecStep);
 				if (modifierTimeline != null) modifierTimeline.loadPlacements();
 			}
 			setEditionUIVisible(true);
@@ -512,8 +490,15 @@ class ModchartEditor extends MusicBeatState
 		editEaseTextInput = new flixel.addons.ui.FlxUIInputText(editPanelOffsetX + 65, eScreenY + editPanelOffsetY_Base + 120, 80, "linear", 12, FlxColor.WHITE, FlxColor.BLACK);
 		editEaseTextInput.scrollFactor.set();
 		editEaseTextInput.cameras = [eCam]; add(editEaseTextInput);
-
-		editEaseDropdown.cameras = [eCam]; add(editEaseDropdown);
+		editEaseTextInput.callback = function(text:String, action:String) {
+			if (selectedPlacement != null) {
+				selectedPlacement.ease = StringTools.trim(text);
+				hasUnsavedChanges = true;
+				refreshUnrolledPlacements();
+				evaluateAllCameraData(curDecStep);
+				if (modifierTimeline != null) modifierTimeline.loadPlacements();
+			}
+		};
 
 		setEditionUIVisible(false);
 
@@ -606,7 +591,8 @@ class ModchartEditor extends MusicBeatState
 			{name:"View", items:["Fullscreen","Swap Scroll"]},
 			{name:"Playback", items:["Play/Pause","+ speed 25%","reset speed","- speed 25%"]},
 			{name:"Song", items:["Go back to the start","Go to the end","Mute Inst","Mute Vocals"]},
-			{name:"Snap >", items:["4","8","12","16","20","24","32"]}
+			{name:"Snap >", items:["4","8","12","16","20","24","32"]},
+		{name:"Help", items:["Tutorial"]}
 		];
 
 		menuBar = new MenuBar(camEditorTop);
@@ -621,6 +607,7 @@ class ModchartEditor extends MusicBeatState
 		audio = new AudioController(this);
 		audio.create(this);
 
+		atoms.TimeUtils.initBpmMap();
 		Conductor.changeBPM(PlayState.SONG.bpm);
 		Conductor.songPosition = 0;
 
@@ -629,15 +616,9 @@ class ModchartEditor extends MusicBeatState
 		add(modifierTimeline);
 
 		loadCameraEvents();
-		// Insert "Song Start" at index 0 (always first in the list)
-		loadedModifiers.insert(0, {
-			name: "Song Start",
-			modifier: "songStart",
-			value: 0,
-			type: "set"
-		});
 		refreshUnrolledPlacements();
 		modifierTimeline.loadPlacements();
+		modifierTimeline.refreshEventFlags();
 		buildTimelineRows();
 
 		// Ensure dropdowns are rendered on top of other UI elements
@@ -660,49 +641,64 @@ class ModchartEditor extends MusicBeatState
 
 	public function buildTimelineRows():Void
 	{
+		lastActiveModifierType = null;
+		if (timelineRowBgs == null) return;
 		timelineRowBgs.clear();
 		if (modifierNamesTexts != null) modifierNamesTexts.clear();
 		if (modifierValuesTexts != null) modifierValuesTexts.clear();
 
-		var rowCount = Std.int(Math.max(loadedModifiers.length, 10));
+		var visibleRows = Std.int(Math.ceil(EditorLayout.timelineCamH / EditorLayout.ROW_SIZE_Y)) + 1;
+		var rowCount = Std.int(Math.max(loadedModifiers.length, visibleRows));
 		for (i in 0...rowCount)
 		{
 			var bg = new FlxSprite(0, i * Std.int(EditorLayout.ROW_SIZE_Y));
 			bg.makeGraphic(Std.int(FlxG.width), Std.int(EditorLayout.ROW_SIZE_Y), FlxColor.TRANSPARENT, true);
 			var pixels = bg.pixels;
 			
-			// Base alternating grey for the whole row
 			var fillRect = new openfl.geom.Rectangle(0, 0, bg.width, bg.height);
-			var color = (i % 2 == 0) ? 0xFF545454 : 0xFF272727;
-			pixels.fillRect(fillRect, color);
 			
 			if (i < loadedModifiers.length)
 			{
 				var mod = loadedModifiers[i];
-				var modColor = getColorForModifier(mod.modifier);
-				
-				// Draw a solid color block for the namelist column (left side)
-				var nameRect = new openfl.geom.Rectangle(0, 0, EditorLayout.LIST_COL_W, EditorLayout.ROW_SIZE_Y);
-				// Make it slightly darker/transparent by mixing with black
-				var darkColor = flixel.util.FlxColor.interpolate(modColor, flixel.util.FlxColor.BLACK, 0.4);
-				pixels.fillRect(nameRect, darkColor);
-
-				// Draw a brighter left border for emphasis
-				var borderRect = new openfl.geom.Rectangle(0, 0, 4, EditorLayout.ROW_SIZE_Y);
-				pixels.fillRect(borderRect, modColor);
-
-				if (modifierNamesTexts != null) {
-					var nameText = new FlxText(8, i * EditorLayout.ROW_SIZE_Y + 2, EditorLayout.LIST_COL_W - 16, mod.name, 12);
-					nameText.setFormat(Paths.font("vcr.ttf"), 12, FlxColor.WHITE);
-					nameText.scrollFactor.set(0, 1);
-					nameText.cameras = [camTimelineList];
+				if (mod != null)
+				{
+					var modName = (mod.modifier != null) ? mod.modifier : ((mod.name != null) ? mod.name : "");
+					var modColor = getColorForModifier(modName);
 					
-					// Drag offset property for visual dragging later
-					nameText.offset.y = 0; 
-					modifierNamesTexts.add(nameText);
+					// Tint entire row across the whole timeline with modifier color
+					// Alternating subtle tone to keep adjacent rows distinct
+					var rowColor = (i % 2 == 0)
+						? FlxColor.interpolate(modColor, FlxColor.BLACK, 0.25)
+						: FlxColor.interpolate(modColor, FlxColor.BLACK, 0.45);
+					pixels.fillRect(fillRect, rowColor);
+
+					// Draw a brighter left border for emphasis
+					var borderRect = new openfl.geom.Rectangle(0, 0, 4, EditorLayout.ROW_SIZE_Y);
+					pixels.fillRect(borderRect, modColor);
+
+					if (modifierNamesTexts != null) {
+						var displayName = (mod.name != null) ? mod.name : modName;
+						var nameText = new FlxText(8, i * EditorLayout.ROW_SIZE_Y + 2, EditorLayout.LIST_COL_W - 16, displayName, 12);
+						nameText.setFormat(Paths.font("vcr.ttf"), 12, FlxColor.WHITE);
+						nameText.borderStyle = OUTLINE;
+						nameText.borderColor = FlxColor.BLACK;
+						nameText.borderSize = 1;
+						nameText.scrollFactor.set(0, 1);
+						nameText.cameras = [camTimelineList];
+						
+						nameText.offset.y = 0; 
+						modifierNamesTexts.add(nameText);
+					}
 				}
 			}
+			else
+			{
+				// Base alternating grey for empty rows beyond loaded modifiers
+				var color = (i % 2 == 0) ? 0xFF545454 : 0xFF272727;
+				pixels.fillRect(fillRect, color);
+			}
 
+			bg.alpha = 0.5;
 			bg.dirty = true;
 			bg.scrollFactor.set(0, 1);
 			bg.cameras = [camTimeline, camTimelineList];
@@ -764,6 +760,10 @@ class ModchartEditor extends MusicBeatState
 								timelinePlacements.sort(function(a, b) return Math.round((a.beat - b.beat) * 1000));
 								selectedPlacement = newP;
 								hasUnsavedChanges = true;
+								refreshUnrolledPlacements();
+								evaluateAllCameraData(curDecStep);
+								if (modifierTimeline != null) modifierTimeline.loadPlacements();
+								updateEditionUI();
 							}
 						}
 					case 2: // Cut
@@ -780,12 +780,20 @@ class ModchartEditor extends MusicBeatState
 							timelinePlacements.remove(selectedPlacement);
 							selectedPlacement = null;
 							hasUnsavedChanges = true;
+							refreshUnrolledPlacements();
+							evaluateAllCameraData(curDecStep);
+							if (modifierTimeline != null) modifierTimeline.loadPlacements();
+							updateEditionUI();
 						}
 					case 3: // Delete
 						if (selectedPlacement != null) {
 							timelinePlacements.remove(selectedPlacement);
 							selectedPlacement = null;
 							hasUnsavedChanges = true;
+							refreshUnrolledPlacements();
+							evaluateAllCameraData(curDecStep);
+							if (modifierTimeline != null) modifierTimeline.loadPlacements();
+							updateEditionUI();
 						}
 					case 4: // Shift Left
 						if (selectedPlacement != null) {
@@ -794,6 +802,10 @@ class ModchartEditor extends MusicBeatState
 								selectedPlacement.beat = newBeat;
 								timelinePlacements.sort(function(a, b) return Math.round((a.beat - b.beat) * 1000));
 								hasUnsavedChanges = true;
+								refreshUnrolledPlacements();
+								evaluateAllCameraData(curDecStep);
+								if (modifierTimeline != null) modifierTimeline.loadPlacements();
+								updateEditionUI();
 							}
 						}
 					case 5: // Shift Right
@@ -803,6 +815,10 @@ class ModchartEditor extends MusicBeatState
 								selectedPlacement.beat = newBeat;
 								timelinePlacements.sort(function(a, b) return Math.round((a.beat - b.beat) * 1000));
 								hasUnsavedChanges = true;
+								refreshUnrolledPlacements();
+								evaluateAllCameraData(curDecStep);
+								if (modifierTimeline != null) modifierTimeline.loadPlacements();
+								updateEditionUI();
 							}
 						}
 				}
@@ -856,6 +872,8 @@ class ModchartEditor extends MusicBeatState
 						audio.toggleMuteVocals();
 						menus[5].items[3] = audio.vocalsMuted ? "Unmute Vocals" : "Mute Vocals";
 				}
+			case "Help":
+				openSubState(new substates.HelpSubState(this));
 		}
 	}
 
@@ -932,6 +950,7 @@ class ModchartEditor extends MusicBeatState
 		curBeat = 0;
 		curSection = 0;
 		songStarted = false;
+		atoms.TimeUtils.initBpmMap();
 		Conductor.changeBPM(PlayState.SONG.bpm);
 		recalculateSteps();
 	}
@@ -954,39 +973,24 @@ class ModchartEditor extends MusicBeatState
 		editDurationInput.y = baseY;
 		editValLabel.y = baseY + 30;
 		editValueInput.y = baseY + 30;
-		var isSongStart = (activeModifierType == "songStart");
 		
-		if (isSongStart) {
-			editSongModLabel.y = baseY + 60;
-			editSongModDropdown.y = baseY + 60;
-			
-			editEaseLabel.y = baseY + 90;
-			editEaseDropdown.y = baseY + 90;
-			
-			if (editEaseTextLabel != null) editEaseTextLabel.y = baseY + 120;
-			if (editEaseTextInput != null) editEaseTextInput.y = baseY + 120;
-			
-			editEventNameLabel.y = baseY + 150;
-			editEventNameInput.y = baseY + 150;
-		} else {
-			editTypeLabel.y = baseY + 60;
-			editTypeDropdown.y = baseY + 60;
-			
-			editEaseLabel.y = baseY + 90;
-			editEaseDropdown.y = baseY + 90;
-			
-			if (editEaseTextLabel != null) editEaseTextLabel.y = baseY + 120;
-			if (editEaseTextInput != null) editEaseTextInput.y = baseY + 120;
-		}
+		editTypeLabel.y = baseY + 60;
+		editTypeDropdown.y = baseY + 60;
+		
+		editEaseLabel.y = baseY + 90;
+		editEaseDropdown.y = baseY + 90;
+		
+		if (editEaseTextLabel != null) editEaseTextLabel.y = baseY + 120;
+		if (editEaseTextInput != null) editEaseTextInput.y = baseY + 120;
 		
 		saveEditBtn.y = baseY + 210;
 		deleteEditBtn.y = baseY + 210;
 		
 		if (editRepeatCheckbox != null) editRepeatCheckbox.y = baseY;
 		if (editRepeatCountLabel != null) editRepeatCountLabel.y = baseY + 27;
-		if (editRepeatCountInput != null) editRepeatCountInput.y = baseY + 40;
-		if (editRepeatGapLabel != null) editRepeatGapLabel.y = baseY + 67;
-		if (editRepeatGapInput != null) editRepeatGapInput.y = baseY + 80;
+		if (editRepeatCountStepper != null) editRepeatCountStepper.y = baseY + 40;
+		if (editRepeatGapLabel != null) editRepeatGapLabel.y = baseY + 68;
+		if (editRepeatGapStepper != null) editRepeatGapStepper.y = baseY + 82;
 	}
 
 	override function update(elapsed:Float)
@@ -1026,25 +1030,30 @@ class ModchartEditor extends MusicBeatState
 
 		if (subState == null) menuBar.updateHover(this);
 
-		if (FlxG.keys.justPressed.SPACE)
+		var inputHasFocus = (editValueInput != null && editValueInput.hasFocus) ||
+							(editDurationInput != null && editDurationInput.hasFocus) ||
+							(editEventNameInput != null && editEventNameInput.hasFocus) ||
+							(editEaseTextInput != null && editEaseTextInput.hasFocus) ||
+							(editRepeatCountInput != null && editRepeatCountInput.hasFocus) ||
+							(editRepeatGapInput != null && editRepeatGapInput.hasFocus);
+
+		if (FlxG.keys.justPressed.SPACE && !inputHasFocus)
 		{
-			var isTyping = (editValueInput != null && editValueInput.hasFocus) || (editDurationInput != null && editDurationInput.hasFocus);
-			if (!isTyping) {
-				if (FlxG.sound.music.playing) pauseSong(); else resumeSong();
-			}
+			if (FlxG.sound.music.playing) pauseSong(); else resumeSong();
 		}
 
 		// Keyboard Timeline Navigation (Left/Right)
-		var isTyping = (editValueInput != null && editValueInput.hasFocus) || (editDurationInput != null && editDurationInput.hasFocus);
-		if (!isTyping)
+		if (!inputHasFocus)
 		{
-			if (FlxG.keys.justPressed.LEFT || FlxG.keys.justPressed.RIGHT)
+			var leftPressed = FlxG.keys.justPressed.LEFT || FlxG.keys.justPressed.A;
+			var rightPressed = FlxG.keys.justPressed.RIGHT || FlxG.keys.justPressed.D;
+			if (leftPressed || rightPressed)
 			{
-				var bpm = (Conductor.bpm > 0) ? Conductor.bpm : 120;
-				var crochet = (60 / bpm) * 1000;
 				var steps = FlxG.keys.pressed.SHIFT ? 16 : 1;
-				var mult = FlxG.keys.justPressed.LEFT ? -1 : 1;
-				var targetTime = Conductor.songPosition + (crochet * steps * mult);
+				var mult = leftPressed ? -1 : 1;
+				var curB = atoms.TimeUtils.getBeatFromTime(Conductor.songPosition);
+				var targetBeat = curB + (steps / 4.0) * mult;
+				var targetTime = atoms.TimeUtils.getTimeFromBeat(targetBeat);
 				var songLen = (FlxG.sound.music != null) ? FlxG.sound.music.length : 60000;
 				if (targetTime < 0) targetTime = 0;
 				if (targetTime > songLen) targetTime = songLen;
@@ -1099,7 +1108,7 @@ class ModchartEditor extends MusicBeatState
 			onResize(FlxG.width, FlxG.height);
 		}
 
-		if (FlxG.keys.justPressed.ESCAPE)
+		if (FlxG.keys.justPressed.ESCAPE && !inputHasFocus)
 		{
 			if (menuBg != null) closeMenu();
 			else
@@ -1108,13 +1117,6 @@ class ModchartEditor extends MusicBeatState
 				FlxG.switchState(() -> new PlayState());
 			}
 		}
-
-		var inputHasFocus = (editValueInput != null && editValueInput.hasFocus) ||
-							(editDurationInput != null && editDurationInput.hasFocus) ||
-							(editEventNameInput != null && editEventNameInput.hasFocus) ||
-							(editEaseTextInput != null && editEaseTextInput.hasFocus) ||
-							(editRepeatCountInput != null && editRepeatCountInput.hasFocus) ||
-							(editRepeatGapInput != null && editRepeatGapInput.hasFocus);
 
 		if ((FlxG.keys.justPressed.DELETE || FlxG.keys.justPressed.BACKSPACE) && !inputHasFocus)
 		{
@@ -1125,6 +1127,7 @@ class ModchartEditor extends MusicBeatState
 				activeModifierType = "";
 				setEditionUIVisible(false);
 				refreshUnrolledPlacements();
+				evaluateAllCameraData(curDecStep);
 				if (modifierTimeline != null) modifierTimeline.loadPlacements();
 				updateEditionUI();
 			}
@@ -1132,7 +1135,7 @@ class ModchartEditor extends MusicBeatState
 
 		if ((FlxG.keys.justPressed.C && FlxG.keys.pressed.CONTROL) || (FlxG.keys.justPressed.CONTROL && FlxG.keys.justPressed.C))
 		{
-			if (selectedPlacement != null && !(editValueInput != null && editValueInput.hasFocus))
+			if (selectedPlacement != null && !inputHasFocus)
 			{
 			copiedPlacement = {
 				beat: selectedPlacement.beat,
@@ -1147,7 +1150,7 @@ class ModchartEditor extends MusicBeatState
 		}
 		if ((FlxG.keys.justPressed.V && FlxG.keys.pressed.CONTROL) || (FlxG.keys.justPressed.CONTROL && FlxG.keys.justPressed.V))
 		{
-			if (copiedPlacement != null && !(editValueInput != null && editValueInput.hasFocus))
+			if (copiedPlacement != null && !inputHasFocus)
 			{
 				var pasteBeat = if (FlxG.mouse.y >= EditorLayout.timelineWindowY && FlxG.mouse.x >= EditorLayout.GRID_COL_X) {
 					var gridX = FlxG.mouse.x - EditorLayout.GRID_COL_X + modifierTimeline.scrollX;
@@ -1171,6 +1174,7 @@ class ModchartEditor extends MusicBeatState
 					timelinePlacements.push(newP);
 					timelinePlacements.sort(function(a, b) return (a.beat < b.beat) ? -1 : ((a.beat > b.beat) ? 1 : 0));
 					refreshUnrolledPlacements();
+					evaluateAllCameraData(curDecStep);
 					selectedPlacement = newP;
 					updateEditionUI();
 					if (modifierTimeline != null) modifierTimeline.loadPlacements();
@@ -1228,17 +1232,13 @@ class ModchartEditor extends MusicBeatState
 							draggedRowOriginalY = modifierNamesTexts.members[rowIndex].y;
 						}
 
-						activeModifierType = loadedModifiers[rowIndex].modifier;
+						activeModifierType = loadedModifiers[rowIndex].name;
 						selectedPlacement = null;
-						if (activeModifierType == "songStart") {
-							updateEditionUI();
-						} else {
-							editValueInput.text = "0";
-							editDurationInput.text = "1";
-							editTypeDropdown.selectedLabel = "tween";
-							editEaseDropdown.selectedLabel = "linear";
-							updateEditionUI();
-						}
+						editValueInput.text = "0";
+						editDurationInput.text = "1";
+						editTypeDropdown.selectedLabel = "tween";
+						editEaseDropdown.selectedLabel = "linear";
+						updateEditionUI();
 					}
 				}
 				
@@ -1248,10 +1248,8 @@ class ModchartEditor extends MusicBeatState
 					// B1. Clicking the Ruler (Top Bar) -> Seek Song
 					if (mouseY <= timelineWindowY + EditorLayout.TOPBAR_HEIGHT)
 					{
-						var bpm = (Conductor.bpm > 0) ? Conductor.bpm : 120;
-						var crochet = (60 / bpm) * 1000;
 						var clickBeat = (mouseX - EditorLayout.GRID_COL_X + modifierTimeline.scrollX) / modifierTimeline.zoomX;
-						var targetTime = clickBeat * crochet;
+						var targetTime = atoms.TimeUtils.getTimeFromBeat(clickBeat);
 						var songLen = (FlxG.sound.music != null) ? FlxG.sound.music.length : 60000;
 						if (targetTime < 0) targetTime = 0;
 						if (targetTime > songLen) targetTime = songLen;
@@ -1300,69 +1298,65 @@ class ModchartEditor extends MusicBeatState
 							var isDoubleClick = (openfl.Lib.getTimer() - lastGridClickTime < 300);
 							lastGridClickTime = openfl.Lib.getTimer();
 
-							if (isDoubleClick)
-							{
-								var rowIndex = Math.floor(gridMouseY / EditorLayout.ROW_SIZE_Y);
+						if (isDoubleClick)
+						{
+							var rowIndex = Math.floor(gridMouseY / EditorLayout.ROW_SIZE_Y);
 
-								if (rowIndex >= 0 && rowIndex < loadedModifiers.length)
-								{
-									var modRef = loadedModifiers[rowIndex].modifier;
-									if (modRef == "songStart") {} // songStart is not grid-placeable
-									else
+							if (rowIndex >= 0 && rowIndex < loadedModifiers.length)
+							{
+								var modRef = loadedModifiers[rowIndex].name;
+								var rawBeat = gridMouseX / modifierTimeline.zoomX;
+								var snapsPerBeat = 16.0 / beatSnap;
+								var hoverBeat = (!FlxG.keys.pressed.SHIFT) ? (Math.ffloor(rawBeat * snapsPerBeat) / snapsPerBeat) : (Math.ffloor(rawBeat * 1000) / 1000);
+								if (hoverBeat < -4) hoverBeat = -4;
+								var existing = getPlacementAt(modRef, hoverBeat);
+								if (existing != null) {
+									activeModifierType = modRef;
+									selectedPlacement = existing;
+									updateEditionUI();
+								} else {
+									activeModifierType = modRef;
+									var parsedVal = Std.parseFloat(editValueInput.text);
+									if (Math.isNaN(parsedVal)) parsedVal = 0;
+									var parsedDur = Std.parseFloat(editDurationInput.text);
+									if (Math.isNaN(parsedDur) || parsedDur <= 0) parsedDur = 1;
+									var newRepeat:Array<Dynamic> = null;
+									if (editRepeatCheckbox.checked)
 									{
-										var rawBeat = gridMouseX / modifierTimeline.zoomX;
-										var snapsPerBeat = 16.0 / beatSnap;
-										var hoverBeat = (!FlxG.keys.pressed.SHIFT) ? (Math.ffloor(rawBeat * snapsPerBeat) / snapsPerBeat) : (Math.ffloor(rawBeat * 1000) / 1000);
-										if (hoverBeat < 0) hoverBeat = 0;
-										var existing = getPlacementAt(modRef, hoverBeat);
-										if (existing != null) {
-											activeModifierType = modRef;
-											selectedPlacement = existing;
-											updateEditionUI();
-										} else {
-											activeModifierType = modRef;
-											var parsedVal = Std.parseFloat(editValueInput.text);
-											if (Math.isNaN(parsedVal)) parsedVal = 0;
-											var parsedDur = Std.parseFloat(editDurationInput.text);
-											if (Math.isNaN(parsedDur) || parsedDur <= 0) parsedDur = 1;
-										var newRepeat:Array<Dynamic> = null;
-										if (editRepeatCheckbox.checked)
-										{
-											var rc = Std.parseInt(editRepeatCountInput.text);
-											if (rc == null || Math.isNaN(rc)) rc = 1;
-											var rg = Std.parseFloat(editRepeatGapInput.text);
-											if (Math.isNaN(rg)) rg = 1.0;
-											newRepeat = [true, rc, rg];
-										}
-										var newPlacement:camera.ModchartData.TimelineModifierPlacement = {
-											beat: hoverBeat,
-											duration: parsedDur,
-											type: editTypeDropdown.selectedId,
-											modifierRef: modRef,
-											ease: editEaseDropdown.selectedId,
-											value: parsedVal,
-											repeat: newRepeat
-										};
-											timelinePlacements.push(newPlacement);
-											hasUnsavedChanges = true;
-											timelinePlacements.sort(function(a, b) return (a.beat < b.beat) ? -1 : ((a.beat > b.beat) ? 1 : 0));
-											
-											refreshUnrolledPlacements();
-											selectedPlacement = newPlacement;
-											updateEditionUI();
-											modifierTimeline.loadPlacements();
-										}
+										var rc = (editRepeatCountStepper != null) ? Std.int(editRepeatCountStepper.value) : 1;
+										if (rc < 1) rc = 1;
+										var rg = (editRepeatGapStepper != null) ? editRepeatGapStepper.value : 1.0;
+										if (Math.isNaN(rg) || rg <= 0) rg = 1.0;
+										newRepeat = [true, rc, rg];
 									}
+									var newPlacement:camera.ModchartData.TimelineModifierPlacement = {
+										beat: hoverBeat,
+										duration: parsedDur,
+										type: editTypeDropdown.selectedId,
+										modifierRef: modRef,
+										ease: editEaseDropdown.selectedId,
+										value: parsedVal,
+										repeat: newRepeat
+									};
+									timelinePlacements.push(newPlacement);
+									hasUnsavedChanges = true;
+									timelinePlacements.sort(function(a, b) return (a.beat < b.beat) ? -1 : ((a.beat > b.beat) ? 1 : 0));
+									refreshUnrolledPlacements();
+									evaluateAllCameraData(curDecStep);
+									selectedPlacement = newPlacement;
+									updateEditionUI();
+									modifierTimeline.loadPlacements();
 								}
 							}
-							else
-							{
-								selectedPlacement = null;
-								updateEditionUI();
-							}
+						}
+						else
+						{
+							selectedPlacement = null;
+							updateEditionUI();
 						}
 					}
 				}
+			}
 			}
 
 			if (FlxG.mouse.pressed && isDraggingBlock && selectedPlacement != null)
@@ -1373,17 +1367,15 @@ class ModchartEditor extends MusicBeatState
 					var rawBeat = gridMouseX / modifierTimeline.zoomX;
 					var snapsPerBeat = 16.0 / beatSnap;
 					var hoverBeat = (!FlxG.keys.pressed.SHIFT) ? (Math.ffloor(rawBeat * snapsPerBeat) / snapsPerBeat) : (Math.ffloor(rawBeat * 1000) / 1000);
-					if (hoverBeat < 0) hoverBeat = 0;
+					if (hoverBeat < -4) hoverBeat = -4;
 					
 					var gridMouseY = mouseY - (timelineWindowY + EditorLayout.TOPBAR_HEIGHT) + camTimeline.scroll.y;
 					var rowIndex = Math.floor(gridMouseY / EditorLayout.ROW_SIZE_Y);
 					var newModRef = selectedPlacement.modifierRef;
 					
 					if (rowIndex >= 0 && rowIndex < loadedModifiers.length) {
-						var targetMod = loadedModifiers[rowIndex].modifier;
-						if (targetMod != "songStart") {
-							newModRef = targetMod;
-						}
+						var targetMod = loadedModifiers[rowIndex].name;
+						newModRef = targetMod;
 					}
 					
 					if (selectedPlacement.beat != hoverBeat || selectedPlacement.modifierRef != newModRef) {
@@ -1392,6 +1384,7 @@ class ModchartEditor extends MusicBeatState
 							selectedPlacement.beat = hoverBeat;
 							selectedPlacement.modifierRef = newModRef;
 							refreshUnrolledPlacements();
+							evaluateAllCameraData(curDecStep);
 							if (modifierTimeline != null) modifierTimeline.loadPlacements();
 							updateEditionUI();
 						}
@@ -1406,17 +1399,18 @@ class ModchartEditor extends MusicBeatState
 					timelinePlacements.sort(function(a, b) return (a.beat < b.beat) ? -1 : ((a.beat > b.beat) ? 1 : 0));
 					hasUnsavedChanges = true;
 					refreshUnrolledPlacements();
+					evaluateAllCameraData(curDecStep);
 				}
 			}
 
 			if (ghostBlock != null) {
 				var isHoveringGrid = (mouseY >= timelineWindowY + EditorLayout.TOPBAR_HEIGHT && mouseY < FlxG.height && mouseX >= EditorLayout.GRID_COL_X && mouseX < FlxG.width * 0.8 && subState == null);
-				if (isHoveringGrid && activeModifierType != "" && activeModifierType != "songStart") {
+				if (isHoveringGrid && activeModifierType != "") {
 					var gridMouseX = mouseX - EditorLayout.GRID_COL_X + modifierTimeline.scrollX;
 					var rawBeat = gridMouseX / modifierTimeline.zoomX;
 					var snapsPerBeat = 16.0 / beatSnap;
 					var hoverBeat = (!FlxG.keys.pressed.SHIFT) ? (Math.ffloor(rawBeat * snapsPerBeat) / snapsPerBeat) : (Math.ffloor(rawBeat * 1000) / 1000);
-					if (hoverBeat < 0) hoverBeat = 0;
+					if (hoverBeat < -4) hoverBeat = -4;
 					
 					var gridMouseY = mouseY - (timelineWindowY + EditorLayout.TOPBAR_HEIGHT) + camTimeline.scroll.y;
 					var rowIndex = Math.floor(gridMouseY / EditorLayout.ROW_SIZE_Y);
@@ -1439,10 +1433,8 @@ class ModchartEditor extends MusicBeatState
 				if (FlxG.mouse.pressed && !isDraggingScrollbar && mouseY <= timelineWindowY + EditorLayout.TOPBAR_HEIGHT)
 				{
 					// Dragging on the ruler to seek continuously
-					var bpm = (Conductor.bpm > 0) ? Conductor.bpm : 120;
-					var crochet = (60 / bpm) * 1000;
 					var clickBeat = (mouseX - EditorLayout.GRID_COL_X + modifierTimeline.scrollX) / modifierTimeline.zoomX;
-					var targetTime = clickBeat * crochet;
+					var targetTime = atoms.TimeUtils.getTimeFromBeat(clickBeat);
 					var songLen = (FlxG.sound.music != null) ? FlxG.sound.music.length : 60000;
 					if (targetTime < 0) targetTime = 0;
 					if (targetTime > songLen) targetTime = songLen;
@@ -1487,8 +1479,9 @@ class ModchartEditor extends MusicBeatState
 			if (timelineHoverBox != null) timelineHoverBox.visible = false;
 		}
 
-		if (modifierNamesTexts != null)
+		if (modifierNamesTexts != null && activeModifierType != lastActiveModifierType)
 		{
+			lastActiveModifierType = activeModifierType;
 			for (i in 0...loadedModifiers.length)
 			{
 				if (i < modifierNamesTexts.length)
@@ -1496,7 +1489,7 @@ class ModchartEditor extends MusicBeatState
 					var t = modifierNamesTexts.members[i];
 					if (t != null)
 					{
-						if (activeModifierType == loadedModifiers[i].modifier)
+						if (activeModifierType == loadedModifiers[i].name || activeModifierType == loadedModifiers[i].modifier)
 							t.color = 0xFFFFFF00;
 						else
 							t.color = 0xFFFFFFFF;
@@ -1574,34 +1567,14 @@ class ModchartEditor extends MusicBeatState
 			
 			if (selectedPlacement.repeat != null && selectedPlacement.repeat[0] == true) {
 				editRepeatCheckbox.checked = true;
-				editRepeatCountInput.text = Std.string(selectedPlacement.repeat[1]);
-				editRepeatGapInput.text = Std.string(selectedPlacement.repeat[2]);
+				if (editRepeatCountStepper != null) editRepeatCountStepper.value = Std.int(selectedPlacement.repeat[1]);
+				if (editRepeatGapStepper != null) editRepeatGapStepper.value = selectedPlacement.repeat[2];
 			} else {
 				editRepeatCheckbox.checked = false;
-				editRepeatCountInput.text = "1";
-				editRepeatGapInput.text = "1.0";
+				if (editRepeatCountStepper != null) editRepeatCountStepper.value = 1;
+				if (editRepeatGapStepper != null) editRepeatGapStepper.value = 1.0;
 			}
 			
-			setEditionUIVisible(true);
-		} else if (activeModifierType == "songStart") {
-			if (songStartPlacement != null) {
-				editionPanelText.text = "SONG START\n(active during countdown)";
-				editDurationInput.text = (songStartPlacement.duration != null) ? Std.string(songStartPlacement.duration) : "1";
-				editValueInput.text = Std.string(songStartPlacement.value);
-				editSongModDropdown.selectedLabel = songStartPlacement.modifierRef;
-				var easeVal = (songStartPlacement.ease != null && songStartPlacement.ease != "") ? songStartPlacement.ease : "linear";
-				editEaseDropdown.selectedLabel = easeVal;
-				editEaseTextInput.text = easeVal;
-				editEventNameInput.text = (songStartPlacement.eventName != null && songStartPlacement.eventName != "") ? songStartPlacement.eventName : "cameracenter";
-			} else {
-				editionPanelText.text = "SONG START\n(active during countdown)\nSet a modifier to apply:";
-				editDurationInput.text = "1";
-				editValueInput.text = "1";
-				editSongModDropdown.selectedLabel = "cameracenter";
-				editEaseDropdown.selectedLabel = "linear";
-				editEaseTextInput.text = "linear";
-				editEventNameInput.text = "cameracenter";
-			}
 			setEditionUIVisible(true);
 		} else if (activeModifierType != "") {
 			editionPanelText.text = "Click the timeline grid to place:\n" + activeModifierType;
@@ -1613,33 +1586,31 @@ class ModchartEditor extends MusicBeatState
 	}
 
 	function setEditionUIVisible(v:Bool) {
-		var isSongStart = (selectedPlacement == null && activeModifierType == "songStart");
 		var isSet = false;
 		if (editTypeDropdown != null && editTypeDropdown.selectedId == "set") isSet = true;
-		if (isSongStart && songStartPlacement != null && songStartPlacement.type == "set") isSet = true;
 		
 		if (editDurationInput != null) editDurationInput.visible = v && !isSet;
 		if (editDurLabel != null) editDurLabel.visible = v && !isSet;
 		if (editValueInput != null) editValueInput.visible = v;
 		if (editValLabel != null) editValLabel.visible = v;
-		if (editTypeLabel != null) editTypeLabel.visible = v && !isSongStart;
-		if (editTypeDropdown != null) editTypeDropdown.visible = v && !isSongStart;
+		if (editTypeLabel != null) editTypeLabel.visible = v;
+		if (editTypeDropdown != null) editTypeDropdown.visible = v;
 		if (editEaseDropdown != null) editEaseDropdown.visible = v && !isSet;
 		if (editEaseLabel != null) editEaseLabel.visible = v && !isSet;
 		if (editEaseTextInput != null) editEaseTextInput.visible = v && !isSet;
 		if (editEaseTextLabel != null) editEaseTextLabel.visible = v && !isSet;
 		
-		if (editRepeatCheckbox != null) editRepeatCheckbox.visible = v && !isSongStart;
-		if (editRepeatCountInput != null) editRepeatCountInput.visible = v && !isSongStart;
-		if (editRepeatCountLabel != null) editRepeatCountLabel.visible = v && !isSongStart;
-		if (editRepeatGapInput != null) editRepeatGapInput.visible = v && !isSongStart;
-		if (editRepeatGapLabel != null) editRepeatGapLabel.visible = v && !isSongStart;
+		if (editRepeatCheckbox != null) editRepeatCheckbox.visible = v;
+		if (editRepeatCountStepper != null) editRepeatCountStepper.visible = v;
+		if (editRepeatCountLabel != null) editRepeatCountLabel.visible = v;
+		if (editRepeatGapStepper != null) editRepeatGapStepper.visible = v;
+		if (editRepeatGapLabel != null) editRepeatGapLabel.visible = v;
 
-		if (editSongModLabel != null) editSongModLabel.visible = v && isSongStart;
-		if (editSongModDropdown != null) editSongModDropdown.visible = v && isSongStart;
-		if (editEventNameLabel != null) editEventNameLabel.visible = v && isSongStart;
-		if (editEventNameInput != null) editEventNameInput.visible = v && isSongStart;
-		if (saveEditBtn != null) saveEditBtn.visible = v && (selectedPlacement != null || isSongStart);
+		if (editSongModLabel != null) editSongModLabel.visible = false;
+		if (editSongModDropdown != null) editSongModDropdown.visible = false;
+		if (editEventNameLabel != null) editEventNameLabel.visible = false;
+		if (editEventNameInput != null) editEventNameInput.visible = false;
+		if (saveEditBtn != null) saveEditBtn.visible = v && selectedPlacement != null;
 		if (deleteEditBtn != null) deleteEditBtn.visible = v && selectedPlacement != null;
 	}
 
@@ -1657,30 +1628,88 @@ class ModchartEditor extends MusicBeatState
 		timelineWindowBg.updateHitbox();
 	}
 
+	override public function getEvent(id:String, sender:Dynamic, data:Dynamic, ?params:Array<Dynamic>):Void
+	{
+		super.getEvent(id, sender, data, params);
+
+		if (id == flixel.addons.ui.FlxUINumericStepper.CHANGE_EVENT && (sender is flixel.addons.ui.FlxUINumericStepper))
+		{
+			var stepper:flixel.addons.ui.FlxUINumericStepper = cast sender;
+			if (stepper == editRepeatCountStepper)
+			{
+				if (selectedPlacement != null)
+				{
+					if (editRepeatCheckbox != null && !editRepeatCheckbox.checked)
+						editRepeatCheckbox.checked = true;
+
+					var rc = Std.int(stepper.value);
+					if (rc < 1) rc = 1;
+					var rg = (editRepeatGapStepper != null) ? editRepeatGapStepper.value : 1.0;
+					if (Math.isNaN(rg) || rg <= 0) rg = 1.0;
+					selectedPlacement.repeat = [true, rc, rg];
+					hasUnsavedChanges = true;
+					refreshUnrolledPlacements();
+					evaluateAllCameraData(curDecStep);
+					if (modifierTimeline != null) modifierTimeline.loadPlacements();
+				}
+			}
+			else if (stepper == editRepeatGapStepper)
+			{
+				if (selectedPlacement != null)
+				{
+					if (editRepeatCheckbox != null && !editRepeatCheckbox.checked)
+						editRepeatCheckbox.checked = true;
+
+					var rc = (editRepeatCountStepper != null) ? Std.int(editRepeatCountStepper.value) : 1;
+					if (rc < 1) rc = 1;
+					var rg = stepper.value;
+					if (Math.isNaN(rg) || rg <= 0) rg = 1.0;
+					selectedPlacement.repeat = [true, rc, rg];
+					hasUnsavedChanges = true;
+					refreshUnrolledPlacements();
+					evaluateAllCameraData(curDecStep);
+					if (modifierTimeline != null) modifierTimeline.loadPlacements();
+				}
+			}
+		}
+	}
+
 	function recalculateSteps():Int
 	{
-		var lastChange = { stepTime: 0, songTime: 0.0, bpm: 0.0 };
+		var lastStepTime:Float = 0;
+		var lastSongTime:Float = 0.0;
+		var lastBpm:Float = 0.0;
 		var sourceTime = Conductor.songPosition;
 		if (FlxG.sound.music != null && FlxG.sound.music.playing)
 		{
 			sourceTime = FlxG.sound.music.time;
 			Conductor.songPosition = sourceTime;
 		}
-		for (i in 0...Conductor.bpmChangeMap.length)
+		if (Conductor.bpmChangeMap != null)
 		{
-			if (sourceTime >= Conductor.bpmChangeMap[i].songTime)
-				lastChange = Conductor.bpmChangeMap[i];
+			for (i in 0...Conductor.bpmChangeMap.length)
+			{
+				var change = Conductor.bpmChangeMap[i];
+				if (sourceTime >= change.songTime)
+				{
+					lastStepTime = change.stepTime;
+					lastSongTime = change.songTime;
+					lastBpm = change.bpm;
+				}
+			}
 		}
 		
-		if (lastChange.bpm > 0 && lastChange.bpm != Conductor.bpm) {
-			Conductor.changeBPM(lastChange.bpm);
-		} else if (lastChange.bpm == 0 && Conductor.bpm != PlayState.SONG.bpm) {
+		if (lastBpm > 0 && lastBpm != Conductor.bpm) {
+			Conductor.changeBPM(lastBpm);
+		} else if (lastBpm == 0 && Conductor.bpm != PlayState.SONG.bpm) {
 			Conductor.changeBPM(PlayState.SONG.bpm);
 		}
 		
-		var rawStep = lastChange.stepTime + (sourceTime - lastChange.songTime) / Conductor.stepCrochet;
+		var rawStep = (Conductor.bpmChangeMap != null && Conductor.bpmChangeMap.length > 0) ? Conductor.getStep(sourceTime) : (lastStepTime + (sourceTime - lastSongTime) / Conductor.stepCrochet);
 		curStep = Std.int(rawStep);
 		curDecStep = rawStep;
+		curDecBeat = (Conductor.bpmChangeMap != null && Conductor.bpmChangeMap.length > 0) ? Conductor.getBeat(sourceTime) : (rawStep / 4);
+		curBeat = Math.floor(curDecBeat);
 		updateBeat();
 		return curStep;
 	}
@@ -1693,8 +1722,14 @@ class ModchartEditor extends MusicBeatState
 		for (i in 0...section)
 		{
 			var sec = PlayState.SONG.notes[i];
-			if (sec.changeBPM) bpm = sec.bpm;
-			time += Conductor.timeScale[0] * (60 / bpm) * 1000;
+			if (sec == null) continue;
+			if (sec.changeBPM && sec.bpm > 0) bpm = sec.bpm;
+			var beats:Float = 4.0;
+			if (sec.lengthInSteps > 0)
+				beats = sec.lengthInSteps / 4.0;
+			else if (Conductor.timeScale != null && Conductor.timeScale.length > 0)
+				beats = Conductor.timeScale[0];
+			time += beats * (60.0 / bpm) * 1000.0;
 		}
 		return time;
 	}
@@ -1716,36 +1751,20 @@ class ModchartEditor extends MusicBeatState
 
 	public function evaluateAllCameraData(step:Float):Void
 	{
-		if (editorPreview != null) editorPreview.resetModifiers();
-		for (defId in ModifierRegistry.definitions.keys())
+		// The evaluator already computes the final value of every modifier in
+		// one pass. Previously this method evaluated every modifier a second
+		// time through ModifierRegistry, which made the per-frame cost scale
+		// with the number of events (and doubled the work).
+		var data = (evaluator != null) ? evaluator.evaluateAllCameraData(step) : null;
+
+		if (data == null)
 		{
-			var def = ModifierRegistry.definitions.get(defId);
-			ModifierRegistry.applyModifier(defId, def.defaultValue, this);
+			if (editorPreview != null) editorPreview.resetModifiers();
+			return;
 		}
-		for (defId in ModifierRegistry.definitions.keys())
-		{
-			var val = evaluator != null ? evaluator.getModifierValue(defId, step) : ModifierRegistry.getDefaultValue(defId);
-			ModifierRegistry.applyModifier(defId, val, this);
-		}
-		if (evaluator == null) return;
-		var data = evaluator.evaluateAllCameraData(step);
 
 		if (editorPreview != null) {
-			editorPreview.modZoom = data.camZoom;
-			editorPreview.modBump = data.cameraBump;
-			editorPreview.modBumpX = data.cameraBumpX;
-			editorPreview.modBumpY = data.cameraBumpY;
-			editorPreview.modBumpAngle = data.cameraBumpAngle;
-			editorPreview.modAngle = data.camAngle;
-			editorPreview.modPosX = data.camPosX;
-			editorPreview.modPosY = data.camPosY;
-			editorPreview.turnDad = data.turnDad;
-			editorPreview.turnBf = data.turnBf;
-			editorPreview.centerCamera = (data.camCenter >= 0.5);
-			editorPreview.trackDad = (data.trackDad >= 0.5);
-			editorPreview.trackBf = (data.trackBf >= 0.5);
-			editorPreview.cameraFly = data.cameraFly;
-			editorPreview.hasTween = data.hasTween;
+			editorPreview.applyCameraData(data);
 		}
 	}
 
@@ -1784,12 +1803,12 @@ class ModchartEditor extends MusicBeatState
 				selectedPlacement = null;
 			}
 			
-			if (songStartPlacement != null && (songStartPlacement.modifierRef == toDeleteInfo.name || songStartPlacement.modifierRef == toDeleteInfo.modifier)) {
-				songStartPlacement = null;
-			}
-			
 			hasUnsavedChanges = true;
+			refreshUnrolledPlacements();
+			evaluateAllCameraData(curDecStep);
 			buildTimelineRows();
+			if (modifierTimeline != null) modifierTimeline.loadPlacements();
+			updateEditionUI();
 		}
 	}
 
@@ -1815,7 +1834,6 @@ class ModchartEditor extends MusicBeatState
 	{
 		loadedModifiers = [];
 		timelinePlacements = [];
-		songStartPlacement = null;
 		#if sys
 		var path = getCameraEventsPath();
 		if (sys.FileSystem.exists(path))
@@ -1826,12 +1844,38 @@ class ModchartEditor extends MusicBeatState
 				var data:CameraEventsSaveData = haxe.Json.parse(content);
 				if (data.modifiers != null) loadedModifiers = data.modifiers;
 				if (data.placements != null) timelinePlacements = data.placements;
-				if (data.songStart != null) songStartPlacement = data.songStart;
+				if (data.songStart != null) {
+					var ss:camera.ModchartData.SongStartData = data.songStart;
+					if (ss != null && ss.modifierRef != null) {
+						var ssBeat:Float = -4.0;
+						var ssDur:Float = (ss.duration != null && ss.duration > 0) ? ss.duration : 1;
+						var existsInPlacements = false;
+						for (p in timelinePlacements) {
+							if (p != null && p.beat < 0 && p.modifierRef == ss.modifierRef) {
+								existsInPlacements = true;
+								break;
+							}
+						}
+						if (!existsInPlacements) {
+							timelinePlacements.push({
+								modifierRef: ss.modifierRef,
+								value: ss.value,
+								type: ss.type,
+								duration: ssDur,
+								ease: ss.ease,
+								beat: ssBeat,
+								repeat: null
+							});
+						}
+					}
+				}
 				
 				refreshUnrolledPlacements();
 				buildTimelineRows();
 			}
-			catch (e:Dynamic) { trace("Error loading cameraevents.json: " + e); }
+			catch (e:Dynamic) {
+				trace("Error loading cameraevents.json: " + e + "\n" + haxe.CallStack.toString(haxe.CallStack.exceptionStack()));
+			}
 		}
 		#end
 	}
@@ -1864,23 +1908,33 @@ class ModchartEditor extends MusicBeatState
 			
 			loadedModifiers = [];
 			timelinePlacements = [];
-			songStartPlacement = null;
 			
 			if (data.modifiers != null) loadedModifiers = data.modifiers;
 			if (data.placements != null) timelinePlacements = data.placements;
-			if (data.songStart != null) songStartPlacement = data.songStart;
-			
-			var hasSongStartMod = false;
-			for(m in loadedModifiers) {
-				if(m.modifier == "songStart") { hasSongStartMod = true; break; }
-			}
-			if(!hasSongStartMod) {
-				loadedModifiers.insert(0, {
-					name: "Song Start",
-					modifier: "songStart",
-					value: 0,
-					type: "set"
-				});
+			if (data.songStart != null) {
+				var ss:camera.ModchartData.SongStartData = data.songStart;
+				if (ss != null && ss.modifierRef != null) {
+					var ssBeat:Float = -4.0;
+					var ssDur:Float = (ss.duration != null && ss.duration > 0) ? ss.duration : 1;
+					var existsInPlacements = false;
+					for (p in timelinePlacements) {
+						if (p != null && p.beat < 0 && p.modifierRef == ss.modifierRef) {
+							existsInPlacements = true;
+							break;
+						}
+					}
+					if (!existsInPlacements) {
+						timelinePlacements.push({
+							modifierRef: ss.modifierRef,
+							value: ss.value,
+							type: ss.type,
+							duration: ssDur,
+							ease: ss.ease,
+							beat: ssBeat,
+							repeat: null
+						});
+					}
+				}
 			}
 			
 			if (modifierTimeline != null) modifierTimeline.loadPlacements();
@@ -1907,7 +1961,6 @@ class ModchartEditor extends MusicBeatState
 		hasUnsavedChanges = false;
 		var cleanModifiers = [];
 		for (m in loadedModifiers) {
-			if (m.modifier == "songStart") continue;
 			var cleanM:Dynamic = { name: m.name, modifier: m.modifier, value: m.value, type: m.type };
 			if (m.duration != null) Reflect.setField(cleanM, "duration", m.duration);
 			if (m.ease != null) Reflect.setField(cleanM, "ease", m.ease);
@@ -1915,30 +1968,26 @@ class ModchartEditor extends MusicBeatState
 		}
 
 		var cleanPlacements = [];
+		var cleanSongStart:Dynamic = null;
 		for (p in timelinePlacements) {
+			if (p.beat < 0) {
+				if (cleanSongStart == null) {
+					cleanSongStart = { modifierRef: p.modifierRef, value: p.value, type: p.type };
+					if (p.duration != null) Reflect.setField(cleanSongStart, "duration", p.duration);
+					if (p.ease != null) Reflect.setField(cleanSongStart, "ease", p.ease);
+				}
+
+			}
 			var cleanP:Dynamic = { modifierRef: p.modifierRef, value: p.value, type: p.type, beat: p.beat };
 			if (p.duration != null) Reflect.setField(cleanP, "duration", p.duration);
 			if (p.ease != null) Reflect.setField(cleanP, "ease", p.ease);
 			if (p.repeat != null) Reflect.setField(cleanP, "repeat", p.repeat);
 			cleanPlacements.push(cleanP);
 		}
-		
-		var finalSongStart = songStartPlacement;
-		if (finalSongStart == null) {
-			finalSongStart = {
-				eventName: "cameracenter",
-				modifierRef: "cameracenter",
-				value: 1,
-				duration: 1,
-				ease: "linear",
-				type: "set"
-			};
+
+		if (cleanSongStart == null) {
+			cleanSongStart = { modifierRef: "cameracenter", value: 1, type: "set", duration: 1, ease: "linear" };
 		}
-		
-		var cleanSongStart:Dynamic = { modifierRef: finalSongStart.modifierRef, value: finalSongStart.value, type: finalSongStart.type };
-		if (finalSongStart.eventName != null) Reflect.setField(cleanSongStart, "eventName", finalSongStart.eventName);
-		if (finalSongStart.duration != null) Reflect.setField(cleanSongStart, "duration", finalSongStart.duration);
-		if (finalSongStart.ease != null) Reflect.setField(cleanSongStart, "ease", finalSongStart.ease);
 		
 		var data:Dynamic = { modifiers: cleanModifiers, placements: cleanPlacements, songStart: cleanSongStart };
 		var jsonStr = haxe.Json.stringify(data, "\t");

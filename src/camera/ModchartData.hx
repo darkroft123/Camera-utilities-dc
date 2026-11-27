@@ -19,14 +19,13 @@ typedef TimelineModifierPlacement = {
 	@:optional var repeat:Array<Dynamic>; // [bool_enabled, int_count, float_gap]
 }
 
-@:structInit class SongStartData
-{
-	@:optional public var eventName:String;
-	public var modifierRef:String;
-	public var value:Float;
-	@:optional public var duration:Null<Float>;
-	@:optional public var ease:String;
-	public var type:String; // "set" | "tween"
+typedef SongStartData = {
+	@:optional var eventName:String;
+	var modifierRef:String;
+	var value:Float;
+	@:optional var duration:Null<Float>;
+	@:optional var ease:String;
+	var type:String; // "set" | "tween"
 }
 
 typedef CameraEventsSaveData = {
