@@ -49,6 +49,7 @@ class EditorNote extends FlxSprite
 
 	public static var customNoteDominantColorCache:Map<String, Array<Float>> = new Map();
 	public static var arrowConfigCache:Map<String, Array<String>> = new Map();
+	public static var framesCache:Map<String, FlxAtlasFrames> = new Map();
 
 	var ui_settings:Array<String>;
 	var mania_size:Array<String>;
@@ -121,21 +122,28 @@ class EditorNote extends FlxSprite
 		updateHitbox();
 		centerOffsets();
 
-		// Apply ColorSwap and affectedbycolor matching PlayState logic
-		if (!isSustainNote)
-		{
-			var arrowConfig = loadArrowConfig(this.arrow_Type, uiSkin);
-			if (arrowConfig != null && arrowConfig.length > 5 && arrowConfig[5] != null && arrowConfig[5].trim().toLowerCase() == "true")
-				affectedbycolor = true;
+		// Apply ColorSwap, offsets, and affectedbycolor matching PlayState logic
+		var arrowConfig = loadArrowConfig(this.arrow_Type, uiSkin);
+		var finalYOffset:Float = getConfigFloat(arrowConfig, 0, 0.0);
+		offset.y += finalYOffset * lmaoStuff;
 
-			if (Options.getData("forceSkinShader_" + uiSkin) == true)
-				affectedbycolor = true;
+		if (!isSustainNote && arrowConfig != null && arrowConfig.length > 5 && arrowConfig[5] != null && arrowConfig[5].trim().toLowerCase() == "true")
+			affectedbycolor = true;
 
-			var noteSaturation:Float = (arrowConfig != null && arrowConfig.length > 6 && arrowConfig[6] != null) ? Std.parseFloat(arrowConfig[6]) : 0.0;
-			var noteBrightness:Float = (arrowConfig != null && arrowConfig.length > 7 && arrowConfig[7] != null) ? Std.parseFloat(arrowConfig[7]) : 0.0;
+		if (!isSustainNote && Options.getData("forceSkinShader_" + uiSkin) == true)
+			affectedbycolor = true;
 
-			applyNoteColor(animationName, noteSaturation, noteBrightness, uiSkin);
-		}
+		var noteSaturation:Float = getConfigFloat(arrowConfig, 6, 0.0);
+		var noteBrightness:Float = getConfigFloat(arrowConfig, 7, 0.0);
+
+		applyNoteColor(animationName, noteSaturation, noteBrightness, uiSkin);
+	}
+
+	static inline function getConfigFloat(arr:Array<String>, idx:Int, def:Float = 0.0):Float
+	{
+		if (arr == null || arr.length <= idx || arr[idx] == null) return def;
+		var v = Std.parseFloat(arr[idx].trim());
+		return Math.isNaN(v) ? def : v;
 	}
 
 	public function applyNoteColor(animName:String, noteSaturation:Float = 0.0, noteBrightness:Float = 0.0, uiSkin:String = "default"):Void
@@ -161,30 +169,19 @@ class EditorNote extends FlxSprite
 			ColorSwap.colorSwapCache.set(noteColorKey, new ColorSwap());
 		colorSwap = ColorSwap.colorSwapCache.get(noteColorKey);
 
-		if (colorSwap != null) {
-			if (affectedbycolor && this.noteColor != null) {
-				colorSwap.r = this.noteColor[0];
-				colorSwap.g = this.noteColor[1];
-				colorSwap.b = this.noteColor[2];
-			} else {
-				colorSwap.r = 255;
-				colorSwap.g = 0;
-				colorSwap.b = 0;
-			}
-			if (Reflect.hasField(colorSwap, "saturation"))
-				Reflect.setProperty(colorSwap, "saturation", noteSaturation);
-			if (Reflect.hasField(colorSwap, "brightness"))
-				Reflect.setProperty(colorSwap, "brightness", noteBrightness);
+		if (affectedbycolor && this.noteColor != null) {
+			colorSwap.r = this.noteColor[0];
+			colorSwap.g = this.noteColor[1];
+			colorSwap.b = this.noteColor[2];
+		} else {
+			colorSwap.r = 255;
+			colorSwap.g = 0;
+			colorSwap.b = 0;
 		}
+		colorSwap.saturation = noteSaturation;
+		colorSwap.brightness = noteBrightness;
 
-		var isIdent:Bool = false;
-		if (colorSwap != null)
-		{
-			var idField = Reflect.field(colorSwap, "isIdentity");
-			if (idField != null)
-				isIdent = Reflect.callMethod(colorSwap, idField, []);
-		}
-		shader = (affectedbycolor || noteSaturation != 0 || noteBrightness != 0) && colorSwap != null && !isIdent ? colorSwap.shader : null;
+		shader = (affectedbycolor || noteSaturation != 0 || noteBrightness != 0) && !colorSwap.isIdentity() ? colorSwap.shader : null;
 	}
 
 	public function getCustomNoteColor(?animName:String, uiSkin:String = "default"):Array<Float>
@@ -245,6 +242,7 @@ class EditorNote extends FlxSprite
 		var candidates:Array<String> = [
 			'ui skins/$skin/$arrow_Type', 'ui skins/$skin/$lowerType', 'ui skins/$skin/$capType',
 			'ui skins/default/$arrow_Type', 'ui skins/default/$lowerType', 'ui skins/default/$capType',
+			'ui skins/$skin/default',
 			'ui skins/default/default'
 		];
 
@@ -325,14 +323,40 @@ class EditorNote extends FlxSprite
 
 	static function loadFrames(arrowType:String, uiSkin:String):FlxAtlasFrames
 	{
+		var cacheKey = '${arrowType}_${uiSkin}';
+		if (framesCache.exists(cacheKey))
+		{
+			var cached = framesCache.get(cacheKey);
+			if (cached != null && cached.parent != null && !cached.parent.isDestroyed)
+				return cached;
+			framesCache.remove(cacheKey);
+		}
+
 		var basePath = 'ui skins/$uiSkin/arrows/';
+		var defaultSkinPath = 'ui skins/default/arrows/';
+		var capType = (arrowType != null && arrowType.length > 0) ? (arrowType.charAt(0).toUpperCase() + arrowType.substr(1)) : arrowType;
+		var lowerType = (arrowType != null) ? arrowType.toLowerCase() : arrowType;
 
+		var result:FlxAtlasFrames = null;
 		if (Assets.exists(Paths.image('$basePath$arrowType', 'shared')))
-			return Paths.getSparrowAtlas('$basePath$arrowType', 'shared');
-		if (Assets.exists(Paths.image('${basePath}default', 'shared')))
-			return Paths.getSparrowAtlas('${basePath}default', 'shared');
+			result = Paths.getSparrowAtlas('$basePath$arrowType', 'shared');
+		else if (lowerType != arrowType && Assets.exists(Paths.image('$basePath$lowerType', 'shared')))
+			result = Paths.getSparrowAtlas('$basePath$lowerType', 'shared');
+		else if (capType != arrowType && Assets.exists(Paths.image('$basePath$capType', 'shared')))
+			result = Paths.getSparrowAtlas('$basePath$capType', 'shared');
+		else if (Assets.exists(Paths.image('$defaultSkinPath$arrowType', 'shared')))
+			result = Paths.getSparrowAtlas('$defaultSkinPath$arrowType', 'shared');
+		else if (lowerType != arrowType && Assets.exists(Paths.image('$defaultSkinPath$lowerType', 'shared')))
+			result = Paths.getSparrowAtlas('$defaultSkinPath$lowerType', 'shared');
+		else if (capType != arrowType && Assets.exists(Paths.image('$defaultSkinPath$capType', 'shared')))
+			result = Paths.getSparrowAtlas('$defaultSkinPath$capType', 'shared');
+		else if (Assets.exists(Paths.image('${basePath}default', 'shared')))
+			result = Paths.getSparrowAtlas('${basePath}default', 'shared');
+		else
+			result = Paths.getSparrowAtlas('${defaultSkinPath}default', 'shared');
 
-		return Paths.getSparrowAtlas('ui skins/default/arrows/default', 'shared');
+		framesCache.set(cacheKey, result);
+		return result;
 	}
 
 	public static var swagWidth(get, never):Float;

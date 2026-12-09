@@ -19,6 +19,7 @@ class ModifierBlock extends FlxTypedSpriteGroup<FlxSprite>
 	public var lastSelected:Bool = false;
 	public var lastType:String = null;
 	public var lastEase:String = null;
+	public var lastColor:Int = 0;
 	public var lastLabelName:String = null;
 	public var lastLabelValue:Float = Math.NaN;
 	public var lastLabelW:Float = -1;

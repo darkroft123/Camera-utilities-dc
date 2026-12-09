@@ -314,16 +314,20 @@ class ModifierTimeline extends FlxGroup
 			var blockW_int = Std.int(Math.max(4, blockW));
 			var blockH_int = Std.int(Math.max(4, blockH));
 
+			var baseColor = ModchartEditor.getColorForModifier(block.data.modifierRef);
+
 			// Recreate graphic only if dimensions or selection/color state changed
 			// (compare cached fields instead of building a String every frame)
 			if (block.bg.width != blockW_int || block.bg.height != blockH_int
 				|| block.lastSelected != block.isSelected
 				|| block.lastType != block.data.type
-				|| block.lastEase != block.data.ease)
+				|| block.lastEase != block.data.ease
+				|| block.lastColor != baseColor)
 			{
 				block.lastSelected = block.isSelected;
 				block.lastType = block.data.type;
 				block.lastEase = block.data.ease;
+				block.lastColor = baseColor;
 				block.bg.makeGraphic(blockW_int, blockH_int, FlxColor.TRANSPARENT, true);
 				var pixels = block.bg.pixels;
 				pixels.lock();
@@ -334,7 +338,6 @@ class ModifierTimeline extends FlxGroup
 				pixels.fillRect(tempRect, bgColor);
 
 				// 2. Draw border
-				var baseColor = ModchartEditor.getColorForModifier(block.data.modifierRef);
 				var borderColor = block.isSelected ? 0xFFFFFF00 : baseColor;
 				
 				// Top & Bottom borders

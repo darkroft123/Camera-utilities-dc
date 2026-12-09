@@ -56,9 +56,20 @@ class CameraUtilities
 	public static function getCamTarget(char:Dynamic):Dynamic
 	{
 		if (char == null) return null;
+		if (Std.isOfType(char, game.Character)) {
+			return (cast(char, game.Character)).getCameraCharacter();
+		}
 		try {
-			if (Reflect.hasField(char, "getCameraCharacter")) {
-				var res = char.getCameraCharacter();
+			var fn = Reflect.field(char, "getCameraCharacter");
+			if (fn != null && Reflect.isFunction(fn)) {
+				var res = Reflect.callMethod(char, fn, []);
+				if (res != null) return res;
+			}
+		} catch(e:Dynamic) {}
+		try {
+			var fn = Reflect.field(char, "getMainCharacter");
+			if (fn != null && Reflect.isFunction(fn)) {
+				var res = Reflect.callMethod(char, fn, []);
 				if (res != null) return res;
 			}
 		} catch(e:Dynamic) {}
@@ -69,11 +80,13 @@ class CameraUtilities
 	{
 		if (char == null) return FlxPoint.get(0, 0);
 		if (Std.isOfType(char, FlxSprite)) {
-			return (cast(char, FlxSprite)).getMidpoint();
+			var spr:FlxSprite = cast char;
+			return FlxPoint.get(spr.x + spr.width * 0.5, spr.y + spr.height * 0.5);
 		}
 		try {
-			if (Reflect.hasField(char, "getMidpoint")) {
-				return Reflect.callMethod(char, Reflect.field(char, "getMidpoint"), []);
+			var fn = Reflect.field(char, "getMidpoint");
+			if (fn != null && Reflect.isFunction(fn)) {
+				return Reflect.callMethod(char, fn, []);
 			}
 		} catch(e:Dynamic) {}
 		var x:Float = Reflect.hasField(char, "x") ? Reflect.field(char, "x") : 0.0;
@@ -81,17 +94,30 @@ class CameraUtilities
 		return FlxPoint.get(x, y);
 	}
 
+	static final ZERO_OFFSET:Array<Float> = [0.0, 0.0];
+	static var _camOffsetScratch:Array<Float> = [0.0, 0.0];
+	static var _singOffsetScratch:{x:Float, y:Float, angle:Float} = {x: 0.0, y: 0.0, angle: 0.0};
+
 	public static function getCharacterCameraOffset(char:Dynamic):Array<Float>
 	{
-		if (char == null) return [0.0, 0.0];
+		if (char == null) return ZERO_OFFSET;
+		if (Std.isOfType(char, game.Character)) {
+			var off = (cast(char, game.Character)).cameraOffset;
+			if (off != null) {
+				_camOffsetScratch[0] = off[0];
+				_camOffsetScratch[1] = off[1];
+				return _camOffsetScratch;
+			}
+			return ZERO_OFFSET;
+		}
 		var off:Dynamic = Reflect.getProperty(char, "cameraOffset");
 		if (off == null) off = Reflect.getProperty(char, "cameraPosition");
 		if (off != null) {
-			var ox:Float = (off[0] != null) ? off[0] : 0.0;
-			var oy:Float = (off[1] != null) ? off[1] : 0.0;
-			return [ox, oy];
+			_camOffsetScratch[0] = (off[0] != null) ? off[0] : 0.0;
+			_camOffsetScratch[1] = (off[1] != null) ? off[1] : 0.0;
+			return _camOffsetScratch;
 		}
-		return [0.0, 0.0];
+		return ZERO_OFFSET;
 	}
 
 	public static function getSectionAtStep(song:Dynamic, curStep:Float):Int
@@ -114,14 +140,20 @@ class CameraUtilities
 
 	public static function getSingOffset(char:Dynamic, trackVal:Float):{x:Float, y:Float, angle:Float}
 	{
-		var res = {x: 0.0, y: 0.0, angle: 0.0};
-		if (char == null || trackVal < 0.5) return res;
+		_singOffsetScratch.x = 0.0;
+		_singOffsetScratch.y = 0.0;
+		_singOffsetScratch.angle = 0.0;
+		if (char == null || trackVal < 0.5) return _singOffsetScratch;
 
 		var trackChar = getCamTarget(char);
 		var animName = '';
-		try { animName = trackChar.curAnimName().toLowerCase(); } catch(e:Dynamic) {
-			try { animName = trackChar.animation.curAnim.name.toLowerCase(); } catch(e2:Dynamic) {
-				try { animName = trackChar.animation.name.toLowerCase(); } catch(e3:Dynamic) {}
+		if (Std.isOfType(trackChar, game.Character)) {
+			animName = (cast(trackChar, game.Character)).curAnimName().toLowerCase();
+		} else {
+			try { animName = trackChar.curAnimName().toLowerCase(); } catch(e:Dynamic) {
+				try { animName = trackChar.animation.curAnim.name.toLowerCase(); } catch(e2:Dynamic) {
+					try { animName = trackChar.animation.name.toLowerCase(); } catch(e3:Dynamic) {}
+				}
 			}
 		}
 
@@ -130,18 +162,18 @@ class CameraUtilities
 		var tilt:Float = isCNE ? 2.0 : 0.0;
 
 		if (animName.indexOf('singleft') != -1) {
-			res.x -= offsetSing;
-			res.angle -= tilt;
+			_singOffsetScratch.x -= offsetSing;
+			_singOffsetScratch.angle -= tilt;
 		} else if (animName.indexOf('singright') != -1) {
-			res.x += offsetSing;
-			res.angle += tilt;
+			_singOffsetScratch.x += offsetSing;
+			_singOffsetScratch.angle += tilt;
 		} else if (animName.indexOf('singup') != -1) {
-			res.y -= offsetSing;
+			_singOffsetScratch.y -= offsetSing;
 		} else if (animName.indexOf('singdown') != -1) {
-			res.y += offsetSing;
+			_singOffsetScratch.y += offsetSing;
 		}
 
-		return res;
+		return _singOffsetScratch;
 	}
 
 	public static function getChartCameraTarget(boyfriend:Dynamic, dad:Dynamic, gf:Dynamic, stage:Dynamic, song:Dynamic,
@@ -158,7 +190,11 @@ class CameraUtilities
 		var dadMid = getCharacterMidpoint(mainDad);
 
 		var bfOff = getCharacterCameraOffset(mainBf);
+		var bfOffX:Float = bfOff[0];
+		var bfOffY:Float = bfOff[1];
 		var dadOff = getCharacterCameraOffset(mainDad);
+		var dadOffX:Float = dadOff[0];
+		var dadOffY:Float = dadOff[1];
 
 		var p1StageX:Float = 0.0;
 		var p1StageY:Float = 0.0;
@@ -168,19 +204,26 @@ class CameraUtilities
 		var gfStageY:Float = 0.0;
 
 		if (stage != null) {
-			var p1CamOff:Dynamic = Reflect.getProperty(stage, "p1_Cam_Offset");
-			if (p1CamOff != null) { p1StageX = p1CamOff.x; p1StageY = p1CamOff.y; }
-			var p2CamOff:Dynamic = Reflect.getProperty(stage, "p2_Cam_Offset");
-			if (p2CamOff != null) { p2StageX = p2CamOff.x; p2StageY = p2CamOff.y; }
-			var gfCamOff:Dynamic = Reflect.getProperty(stage, "gf_Cam_Offset");
-			if (gfCamOff != null) { gfStageX = gfCamOff.x; gfStageY = gfCamOff.y; }
+			if (Std.isOfType(stage, game.StageGroup)) {
+				var stg:game.StageGroup = cast stage;
+				if (stg.p1_Cam_Offset != null) { p1StageX = stg.p1_Cam_Offset.x; p1StageY = stg.p1_Cam_Offset.y; }
+				if (stg.p2_Cam_Offset != null) { p2StageX = stg.p2_Cam_Offset.x; p2StageY = stg.p2_Cam_Offset.y; }
+				if (stg.gf_Cam_Offset != null) { gfStageX = stg.gf_Cam_Offset.x; gfStageY = stg.gf_Cam_Offset.y; }
+			} else {
+				var p1CamOff:Dynamic = Reflect.getProperty(stage, "p1_Cam_Offset");
+				if (p1CamOff != null) { p1StageX = p1CamOff.x; p1StageY = p1CamOff.y; }
+				var p2CamOff:Dynamic = Reflect.getProperty(stage, "p2_Cam_Offset");
+				if (p2CamOff != null) { p2StageX = p2CamOff.x; p2StageY = p2CamOff.y; }
+				var gfCamOff:Dynamic = Reflect.getProperty(stage, "gf_Cam_Offset");
+				if (gfCamOff != null) { gfStageX = gfCamOff.x; gfStageY = gfCamOff.y; }
+			}
 		}
 
-		var bfTargetX = bfMid.x - 100 + p1StageX + bfOff[0];
-		var bfTargetY = bfMid.y - 100 + p1StageY + bfOff[1];
+		var bfTargetX = bfMid.x - 100 + p1StageX + bfOffX;
+		var bfTargetY = bfMid.y - 100 + p1StageY + bfOffY;
 
-		var dadTargetX = dadMid.x + 150 + p2StageX + dadOff[0];
-		var dadTargetY = dadMid.y - 100 + p2StageY + dadOff[1];
+		var dadTargetX = dadMid.x + 150 + p2StageX + dadOffX;
+		var dadTargetY = dadMid.y - 100 + p2StageY + dadOffY;
 
 		var centerTargetX = (bfTargetX + dadTargetX) * 0.5;
 		var centerTargetY = (bfTargetY + dadTargetY) * 0.5;
@@ -246,7 +289,8 @@ class CameraUtilities
 		singOffsetX:Float, singOffsetY:Float, singAngle:Float,
 		state:CameraTransformState,
 		elapsed:Float, defaultCamZoom:Float, cameraZoomSpeed:Float,
-		updateCamPosition:Bool = true
+		updateCamPosition:Bool = true,
+		snapImmediate:Bool = false
 	):Void
 	{
 		var singLerpVal = 0.15 * elapsed * 60;
@@ -262,8 +306,13 @@ class CameraUtilities
 		var targetW = Std.int(Math.max(1, Math.round(FlxG.width * scaleMultX)));
 		var targetH = Std.int(Math.max(1, Math.round(FlxG.height * scaleMultY)));
 
-		if (cam.width != targetW || cam.height != targetH)
+		if (cam.width != targetW || cam.height != targetH) {
+			var prevW = cam.width;
+			var prevH = cam.height;
 			cam.setSize(targetW, targetH);
+			cam.scroll.x += (prevW - targetW) * 0.5;
+			cam.scroll.y += (prevH - targetH) * 0.5;
+		}
 
 		if (updateCamPosition)
 		{
@@ -271,14 +320,14 @@ class CameraUtilities
 			cam.y = (FlxG.height - targetH) * 0.5;
 		}
 
-		var desiredScrollX = (targetX - targetW * 0.5) + state.currentSingOffsetX;
-		var desiredScrollY = (targetY - targetH * 0.5) + state.currentSingOffsetY;
+		var desiredScrollX = (targetX - targetW * 0.5);
+		var desiredScrollY = (targetY - targetH * 0.5);
 
 		var baseScrollX = cam.scroll.x - state.lastOffsetX;
 		var baseScrollY = cam.scroll.y - state.lastOffsetY;
 
 		var stopFollow = get("stopFollow", 0.0);
-		var lerpVal:Float = (stopFollow >= 0.5) ? 0.0 : (state.lerpSpeed * elapsed * 60);
+		var lerpVal:Float = snapImmediate ? 1.0 : ((stopFollow >= 0.5) ? 0.0 : (state.lerpSpeed * elapsed * 60));
 		if (lerpVal > 1) lerpVal = 1;
 		
 		var perlinOffsetX:Float = 0.0;
@@ -318,8 +367,8 @@ class CameraUtilities
 			shakeOffsetY = Math.cos(shake + 1.0) * (shake * 15.0);
 		}
 
-		var currentOffsetX = get("cameraPosX", 0.0) + get("cameraBumpX", 0.0) + perlinOffsetX + shakeOffsetX;
-		var currentOffsetY = get("cameraPosY", 0.0) + get("cameraBumpY", 0.0) + perlinOffsetY + shakeOffsetY;
+		var currentOffsetX = get("cameraPosX", 0.0) + get("cameraBumpX", 0.0) + state.currentSingOffsetX + perlinOffsetX + shakeOffsetX;
+		var currentOffsetY = get("cameraPosY", 0.0) + get("cameraBumpY", 0.0) + state.currentSingOffsetY + perlinOffsetY + shakeOffsetY;
 
 		cam.scroll.x = FlxMath.lerp(baseScrollX, desiredScrollX, lerpVal) + currentOffsetX;
 		cam.scroll.y = FlxMath.lerp(baseScrollY, desiredScrollY, lerpVal) + currentOffsetY;
@@ -327,7 +376,7 @@ class CameraUtilities
 		state.lastOffsetX = currentOffsetX;
 		state.lastOffsetY = currentOffsetY;
 
-		var zoomLerp:Float = (elapsed * 3) * cameraZoomSpeed;
+		var zoomLerp:Float = snapImmediate ? 1.0 : ((elapsed * 3) * cameraZoomSpeed);
 		if (zoomLerp > 1.0) zoomLerp = 1.0;
 		if (zoomLerp < 0.0) zoomLerp = 0.0;
 		var currentExtraZoom = (get("cameraZoom", 1.0) - 1.0) * defaultCamZoom + get("cameraBump", 0.0);

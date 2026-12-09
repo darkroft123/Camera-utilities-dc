@@ -6,6 +6,7 @@ typedef ModifierEntry = {
 	var value:Float;
 	@:optional var duration:Null<Float>;
 	@:optional var ease:String;
+	@:optional var color:String;
 	var type:String; // "set" | "tween"
 }
 

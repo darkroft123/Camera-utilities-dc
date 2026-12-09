@@ -78,6 +78,11 @@ class PreviewCamera
 	public var targetCrosshair:FlxSprite;
 	var ui_settings:Array<String>;
 	var mania_size:Array<String>;
+	var mania_offset:Array<String> = [];
+	var mania_gap:Array<String> = [];
+	var curUiSkin:String = "default";
+	public var curEnemyKeyCount:Int = 4;
+	public var curPlayerKeyCount:Int = 4;
 	var originalScrollY:Float = 0.0;
 
 	var currentSingOffsetX:Float = 0.0;
@@ -116,22 +121,20 @@ class PreviewCamera
 		danceCharacter(char);
 	}
 
-	public function danceCharacter(char:game.Character):Void
+	public function danceCharacter(char:game.Character, altAnim:String = ''):Void
 	{
 		if (char == null) return;
 
 		if (!char.isCharacterGroup)
 		{
-			var animCtx:Dynamic = Reflect.field(char, "lastAnimContext");
-			if (animCtx == "sing" || animCtx == "miss")
-				return;
-			char.dance();
+			char.mostRecentAlt = altAnim;
+			char.tryDance();
 		}
 		else if (char.otherCharacters != null)
 		{
 			for (c in char.otherCharacters)
 			{
-				danceCharacter(c);
+				danceCharacter(c, altAnim);
 			}
 		}
 	}
@@ -187,68 +190,28 @@ class PreviewCamera
 		stageCache.set(curStageName, stage);
 
 		// Load UI skin configs
-		var uiSkin:String = PlayState.SONG.ui_Skin != null ? PlayState.SONG.ui_Skin : "default";
+		curUiSkin = PlayState.SONG.ui_Skin != null ? PlayState.SONG.ui_Skin : "default";
 		ui_settings = [];
 		mania_size = [];
-		var mania_offset:Array<String> = [];
-		var mania_gap:Array<String> = [];
-		if (Assets.exists(Paths.txt("ui skins/" + uiSkin + "/config")))
-			ui_settings = CoolUtil.coolTextFile(Paths.txt("ui skins/" + uiSkin + "/config"));
-		if (Assets.exists(Paths.txt("ui skins/" + uiSkin + "/maniasize")))
-			mania_size = CoolUtil.coolTextFile(Paths.txt("ui skins/" + uiSkin + "/maniasize"));
-		if (Assets.exists(Paths.txt("ui skins/" + uiSkin + "/maniaoffset")))
-			mania_offset = CoolUtil.coolTextFile(Paths.txt("ui skins/" + uiSkin + "/maniaoffset"));
-		if (Assets.exists(Paths.txt("ui skins/" + uiSkin + "/maniagap")))
-			mania_gap = CoolUtil.coolTextFile(Paths.txt("ui skins/" + uiSkin + "/maniagap"));
+		mania_offset = [];
+		mania_gap = [];
+		if (Assets.exists(Paths.txt("ui skins/" + curUiSkin + "/config")))
+			ui_settings = CoolUtil.coolTextFile(Paths.txt("ui skins/" + curUiSkin + "/config"));
+		if (Assets.exists(Paths.txt("ui skins/" + curUiSkin + "/maniasize")))
+			mania_size = CoolUtil.coolTextFile(Paths.txt("ui skins/" + curUiSkin + "/maniasize"));
+		if (Assets.exists(Paths.txt("ui skins/" + curUiSkin + "/maniaoffset")))
+			mania_offset = CoolUtil.coolTextFile(Paths.txt("ui skins/" + curUiSkin + "/maniaoffset"));
+		if (Assets.exists(Paths.txt("ui skins/" + curUiSkin + "/maniagap")))
+			mania_gap = CoolUtil.coolTextFile(Paths.txt("ui skins/" + curUiSkin + "/maniagap"));
 		else
 			mania_gap = CoolUtil.coolTextFile(Paths.txt("ui skins/default/maniagap"));
-
-		function safeFloat(arr:Array<String>, idx:Int, fallback:Float = 0):Float
-			return (arr != null && idx >= 0 && idx < arr.length) ? Std.parseFloat(arr[idx]) : fallback;
 
 		// Strums on camHUD
 		strumLines = [];
 		curScale = state.isPreviewFullscreen ? 1.0 : 0.5;
-		var camY = ((-720 / 4) + 32) * (-((curScale - 0.5) * 2) + 1);
-		var strumScreenY:Float = Options.getData("downscroll") == true ? 720 - 100 : 100;
-		var strumGameY:Float = (strumScreenY - camY) / curScale;
-		var playerKeyCount:Int = (PlayState.SONG.playerKeyCount != null) ? PlayState.SONG.playerKeyCount : 4;
-		var enemyKeyCount:Int = (PlayState.SONG.keyCount != null) ? PlayState.SONG.keyCount : 4;
-
-		// Enemy strums
-		var enemyLine:Array<FlxSprite> = [];
-		for (i in 0...enemyKeyCount)
-		{
-			var babyArrow:FlxSprite = new StrumNote(0, 0, i, uiSkin, ui_settings, mania_size, enemyKeyCount, 0);
-			babyArrow.scrollFactor.set();
-			babyArrow.cameras = [state.camHUD];
-			babyArrow.ID = i;
-			babyArrow.x = (babyArrow.width + 2 + safeFloat(mania_gap, enemyKeyCount - 1)) * i
-				+ safeFloat(mania_offset, enemyKeyCount - 1);
-			babyArrow.x += 100 - ((enemyKeyCount - 4) * 16) + (enemyKeyCount >= 10 ? 30 : 0);
-			babyArrow.y = strumGameY - (babyArrow.height / 2);
-			state.add(babyArrow);
-			enemyLine.push(babyArrow);
-		}
-		strumLines.push(enemyLine);
-
-		// Player strums
-		var playerLine:Array<FlxSprite> = [];
-		for (i in 0...playerKeyCount)
-		{
-			var babyArrow:FlxSprite = new StrumNote(0, 0, i, uiSkin, ui_settings, mania_size, playerKeyCount, 1);
-			babyArrow.scrollFactor.set();
-			babyArrow.cameras = [state.camHUD];
-			babyArrow.ID = i;
-			babyArrow.x = (babyArrow.width + 2 + safeFloat(mania_gap, playerKeyCount - 1)) * i
-				+ safeFloat(mania_offset, playerKeyCount - 1);
-			babyArrow.x += 100 - ((playerKeyCount - 4) * 16) + (playerKeyCount >= 10 ? 30 : 0);
-			babyArrow.x += FlxG.width / 2;
-			babyArrow.y = strumGameY - (babyArrow.height / 2);
-			state.add(babyArrow);
-			playerLine.push(babyArrow);
-		}
-		strumLines.push(playerLine);
+		curPlayerKeyCount = (PlayState.SONG.playerKeyCount != null) ? PlayState.SONG.playerKeyCount : 4;
+		curEnemyKeyCount = (PlayState.SONG.keyCount != null) ? PlayState.SONG.keyCount : 4;
+		rebuildStrums(curEnemyKeyCount, curPlayerKeyCount);
 
 		state.add(gameplayContainer);
 
@@ -293,6 +256,8 @@ class PreviewCamera
 		var song = PlayState.SONG;
 		if (song == null || song.notes == null) return;
 
+		var chartEventsForNotes = getChartEventsList();
+
 		for (section in song.notes)
 		{
 			Conductor.recalculateStuff(1);
@@ -302,6 +267,22 @@ class PreviewCamera
 				var daStrumTime:Float = songNotes[0] + Conductor.offset + song.chartOffset;
 				var keyCount:Int = song.keyCount;
 				var playerKeyCount:Int = song.playerKeyCount;
+				if (chartEventsForNotes != null)
+				{
+					for (ev in chartEventsForNotes)
+					{
+						if (ev == null || ev.length < 2) continue;
+						var evName = Std.string(ev[0]).toLowerCase();
+						if (evName != "change keycount" && evName != "change mania" && evName != "change keys") continue;
+						var et = Std.parseFloat(Std.string(ev[1]));
+						if (!Math.isNaN(et) && et + Conductor.offset <= daStrumTime)
+						{
+							var parsed = CoolUtil.parseKeycountEvent(ev, playerKeyCount);
+							keyCount = parsed.key;
+							playerKeyCount = parsed.pKey;
+						}
+					}
+				}
 				var totalKeys:Int = keyCount + playerKeyCount;
 
 				var rawNote:Int = Std.int(Math.abs(songNotes[1]));
@@ -326,6 +307,8 @@ class PreviewCamera
 
 				var arrowType:String = (songNotes.length > 4 && Std.isOfType(songNotes[4], String))
 					? songNotes[4] : "default";
+				if (songNotes.length > 3 && Std.string(songNotes[3]).toLowerCase() == "hurt note")
+					arrowType = "hurt";
 
 				var noteChar:Int = 0;
 				var noteChars:Array<Int> = null;
@@ -567,7 +550,11 @@ class PreviewCamera
 
 		if (previewCam.width != targetW || previewCam.height != targetH)
 		{
+			var prevW = previewCam.width;
+			var prevH = previewCam.height;
 			previewCam.setSize(targetW, targetH);
+			previewCam.scroll.x += (prevW - targetW) * 0.5;
+			previewCam.scroll.y += (prevH - targetH) * 0.5;
 		}
 		previewCam.x = ((FlxG.width - targetW) * 0.5) * curScale;
 		previewCam.y = camY + ((FlxG.height - targetH) * 0.5) * curScale;
@@ -596,12 +583,7 @@ class PreviewCamera
 		updateNotes();
 	}
 
-	/**
-	 * Reads the song's chart events and applies the most recent
-	 * "Change Character" / "Change Stage" at the current song position to the
-	 * preview. Purely visual: nothing is written back to the chart.
-	 */
-	function applyChartEvents():Void
+	function getChartEventsList():Array<Dynamic>
 	{
 		var evs:Array<Dynamic> = null;
 		try {
@@ -613,13 +595,105 @@ class PreviewCamera
 			if ((evs == null || evs.length == 0) && PlayState.SONG != null)
 				evs = Reflect.field(PlayState.SONG, "events");
 		} catch (e:Dynamic) {}
+		return evs;
+	}
+
+	function rebuildStrums(enemyKeyCount:Int, playerKeyCount:Int):Void
+	{
+		if (strumLines != null)
+		{
+			for (line in strumLines)
+			{
+				if (line == null) continue;
+				for (s in line)
+				{
+					if (s != null)
+					{
+						state.remove(s, true);
+						s.destroy();
+					}
+				}
+			}
+		}
+		strumLines = [];
+
+		inline function safeFloat(arr:Array<String>, idx:Int, fallback:Float = 0):Float
+			return (arr != null && idx >= 0 && idx < arr.length) ? Std.parseFloat(arr[idx]) : fallback;
+
+		var camY = ((-720 / 4) + 32) * (-((curScale - 0.5) * 2) + 1);
+		var strumScreenY:Float = Options.getData("downscroll") == true ? 720 - 100 : 100;
+		var strumGameY:Float = (strumScreenY - camY) / curScale;
+		var notesIdx:Int = (notes != null) ? state.members.indexOf(notes) : -1;
+
+		inline function addStrum(babyArrow:FlxSprite):Void
+		{
+			if (notesIdx >= 0)
+			{
+				state.insert(notesIdx, babyArrow);
+				notesIdx++;
+			}
+			else
+				state.add(babyArrow);
+		}
+
+		// Enemy strums
+		var enemyLine:Array<FlxSprite> = [];
+		for (i in 0...enemyKeyCount)
+		{
+			var babyArrow:FlxSprite = new StrumNote(0, 0, i, curUiSkin, ui_settings, mania_size, enemyKeyCount, 0);
+			babyArrow.scrollFactor.set();
+			babyArrow.cameras = [state.camHUD];
+			babyArrow.ID = i;
+			babyArrow.x = (babyArrow.width + 2 + safeFloat(mania_gap, enemyKeyCount - 1)) * i
+				+ safeFloat(mania_offset, enemyKeyCount - 1);
+			babyArrow.x += 100 - ((enemyKeyCount - 4) * 16) + (enemyKeyCount >= 10 ? 30 : 0);
+			babyArrow.y = strumGameY - (babyArrow.height / 2);
+			addStrum(babyArrow);
+			enemyLine.push(babyArrow);
+		}
+		strumLines.push(enemyLine);
+
+		// Player strums
+		var playerLine:Array<FlxSprite> = [];
+		for (i in 0...playerKeyCount)
+		{
+			var babyArrow:FlxSprite = new StrumNote(0, 0, i, curUiSkin, ui_settings, mania_size, playerKeyCount, 1);
+			babyArrow.scrollFactor.set();
+			babyArrow.cameras = [state.camHUD];
+			babyArrow.ID = i;
+			babyArrow.x = (babyArrow.width + 2 + safeFloat(mania_gap, playerKeyCount - 1)) * i
+				+ safeFloat(mania_offset, playerKeyCount - 1);
+			babyArrow.x += 100 - ((playerKeyCount - 4) * 16) + (playerKeyCount >= 10 ? 30 : 0);
+			babyArrow.x += FlxG.width / 2;
+			babyArrow.y = strumGameY - (babyArrow.height / 2);
+			addStrum(babyArrow);
+			playerLine.push(babyArrow);
+		}
+		strumLines.push(playerLine);
+	}
+
+	/**
+	 * Reads the song's chart events and applies the most recent
+	 * "Change Character" / "Change Stage" / "Change Keycount" at the current song position to the
+	 * preview. Purely visual: nothing is written back to the chart.
+	 */
+	var lastEventCheckPos:Float = Math.NaN;
+
+	function applyChartEvents():Void
+	{
+		var t:Float = Conductor.songPosition;
+		if (t == lastEventCheckPos) return;
+		lastEventCheckPos = t;
+
+		var evs:Array<Dynamic> = getChartEventsList();
 		if (evs == null || evs.length == 0) return;
 
-		var t:Float = Conductor.songPosition;
 		var bfName:String = PlayState.SONG.player1;
 		var dadName:String = PlayState.SONG.player2;
 		var gfName:String = (PlayState.SONG.gf != null && PlayState.SONG.gf != "") ? PlayState.SONG.gf : "gf";
 		var stName:String = PlayState.SONG.stage;
+		var eKeyCount:Int = (PlayState.SONG.keyCount != null) ? PlayState.SONG.keyCount : 4;
+		var pKeyCount:Int = (PlayState.SONG.playerKeyCount != null) ? PlayState.SONG.playerKeyCount : 4;
 
 		for (ev in evs)
 		{
@@ -645,6 +719,12 @@ class PreviewCamera
 					var sn:String = Std.string(ev[2]);
 					if (sn != null && sn != "") stName = sn;
 				}
+				case "change keycount" | "change mania" | "change keys":
+				{
+					var parsed = CoolUtil.parseKeycountEvent(ev, pKeyCount);
+					eKeyCount = parsed.key;
+					pKeyCount = parsed.pKey;
+				}
 			}
 		}
 
@@ -659,6 +739,13 @@ class PreviewCamera
 		if (stName != curStageName) { swapStage(stName); curStageName = stName; stageSwap = true; }
 
 		if ((charSwap || stageSwap) && stage != null) stage.setCharOffsets(boyfriend, gf, dad);
+
+		if (eKeyCount != curEnemyKeyCount || pKeyCount != curPlayerKeyCount)
+		{
+			curEnemyKeyCount = eKeyCount;
+			curPlayerKeyCount = pKeyCount;
+			rebuildStrums(eKeyCount, pKeyCount);
+		}
 	}
 
 	/** Keeps gf/dad/bf stacked in a stable order after a live swap. */
@@ -764,6 +851,8 @@ class PreviewCamera
 		return (camChar != null) ? camChar : char;
 	}
 
+	var cameraInitialized:Bool = false;
+
 	function updateCamera(elapsed:Float):Void
 	{
 		var curStepVal:Float = 0.0;
@@ -772,7 +861,6 @@ class PreviewCamera
 		} else {
 			curStepVal = atoms.TimeUtils.getBeatFromTime(Conductor.songPosition) * 4.0;
 		}
-		if (curStepVal < 0) curStepVal = 0;
 
 		var targetPoint = camera.utilities.CameraUtilities.getChartCameraTarget(
 			boyfriend, dad, gf, stage, PlayState.SONG, curStepVal,
@@ -786,10 +874,13 @@ class PreviewCamera
 		targetPoint.put();
 
 		var dadSing = camera.utilities.CameraUtilities.getSingOffset(dad, getModifier("trackSingDirections_dad", getModifier("trackSingDirections", 0.0)));
+		var dadSingX = dadSing.x;
+		var dadSingY = dadSing.y;
+		var dadSingAngle = dadSing.angle;
 		var bfSing = camera.utilities.CameraUtilities.getSingOffset(boyfriend, getModifier("trackSingDirections_bf", getModifier("trackSingDirections", 0.0)));
-		var targetSingOffsetX = dadSing.x + bfSing.x;
-		var targetSingOffsetY = dadSing.y + bfSing.y;
-		var targetSingAngle = dadSing.angle + bfSing.angle;
+		var targetSingOffsetX = dadSingX + bfSing.x;
+		var targetSingOffsetY = dadSingY + bfSing.y;
+		var targetSingAngle = dadSingAngle + bfSing.angle;
 
 		var cameraFly = getModifier("cameraFly", 0.0);
 		if (cameraFly > 0) {
@@ -799,6 +890,8 @@ class PreviewCamera
 		}
 
 		var defaultZoom = stage != null ? stage.camZoom : 1.0;
+		var snapImmediate = !cameraInitialized;
+		cameraInitialized = true;
 		camera.utilities.CameraUtilities.applyCameraTransform(
 			previewCam,
 			function(id, def) return getModifier(id, def),
@@ -806,7 +899,8 @@ class PreviewCamera
 			targetSingOffsetX, targetSingOffsetY, targetSingAngle,
 			transformState,
 			elapsed, defaultZoom, lerpSpeed,
-			false
+			false,
+			snapImmediate
 		);
 	}
 
@@ -818,6 +912,21 @@ class PreviewCamera
 			var defAff:Dynamic = strum != null ? Reflect.field(strum, "defaultAffectedByColor") : null;
 			var globalAffected:Bool = strum != null ? (defAff == true || strum.affectedbycolor) : (target.affectedbycolor == true);
 
+			if (source.colorSwap != null)
+			{
+				target.colorSwap.saturation = source.colorSwap.saturation;
+				target.colorSwap.brightness = source.colorSwap.brightness;
+				target.colorSwap.rFlash = source.colorSwap.rFlash;
+				target.colorSwap.gFlash = source.colorSwap.gFlash;
+				target.colorSwap.bFlash = source.colorSwap.bFlash;
+				target.colorSwap.aFlash = source.colorSwap.aFlash;
+			}
+			else
+			{
+				target.colorSwap.saturation = 0;
+				target.colorSwap.brightness = 0;
+			}
+
 			if (globalAffected)
 			{
 				var col:Array<Float> = (source.customNoteColor != null) ? source.customNoteColor : (source.noteColor != null ? source.noteColor : (source.colorSwap != null ? [source.colorSwap.r, source.colorSwap.g, source.colorSwap.b] : null));
@@ -826,18 +935,18 @@ class PreviewCamera
 					target.colorSwap.r = col[0];
 					target.colorSwap.g = col[1];
 					target.colorSwap.b = col[2];
-					target.shader = target.colorSwap.shader;
-					if (strum != null) strum.affectedbycolor = true;
 				}
+				if (strum != null) strum.affectedbycolor = true;
 			}
 			else
 			{
 				target.colorSwap.r = 255;
 				target.colorSwap.g = 0;
 				target.colorSwap.b = 0;
-				target.shader = null;
 				if (strum != null) strum.affectedbycolor = false;
 			}
+
+			target.shader = target.colorSwap.isIdentity() ? null : target.colorSwap.shader;
 		}
 	}
 
@@ -856,10 +965,12 @@ class PreviewCamera
 			else notes.add(note);
 		}
 
-		notes.forEachAlive(function(note:EditorNote)
+		var enemyStrumLen = strumLines[0].length;
+		var playerStrumLen = strumLines.length > 1 ? strumLines[1].length : 0;
+
+		for (note in notes.members)
 		{
-			var enemyStrumLen = strumLines[0].length;
-			var playerStrumLen = strumLines.length > 1 ? strumLines[1].length : 0;
+			if (note == null || !note.alive) continue;
 
 			var coolStrum:StrumNote;
 			if (!note.mustPress)
@@ -867,7 +978,7 @@ class PreviewCamera
 			else
 				coolStrum = cast strumLines[1][Std.int(Math.abs(note.noteData)) % playerStrumLen];
 
-			if (coolStrum == null) return;
+			if (coolStrum == null) continue;
 
 			note.visible = true;
 			note.active = true;
@@ -882,21 +993,12 @@ class PreviewCamera
 			if (songPos >= note.strumTime && !note.wasGoodHit)
 			{
 				var parentChar = note.mustPress ? boyfriend : dad;
-				var keyCount = note.mustPress
-					? ((PlayState.SONG.playerKeyCount != null) ? PlayState.SONG.playerKeyCount : 4)
-					: ((PlayState.SONG.keyCount != null) ? PlayState.SONG.keyCount : 4);
+				var keyCount = note.mustPress ? curPlayerKeyCount : curEnemyKeyCount;
 				var animIndex = Std.int(Math.abs(note.noteData)) % keyCount;
 				var singAnim:String = NoteVariables.characterAnimations[keyCount - 1][animIndex];
 
-				// Apply altAnim from section (matching PlayState logic)
 				if (!note.mustPress)
-				{
-					var curBeat = atoms.TimeUtils.getBeatFromTime(songPos);
-					var secIndex = Std.int(curBeat / 4.0);
-					var sec = (PlayState.SONG != null && PlayState.SONG.notes != null && secIndex >= 0 && secIndex < PlayState.SONG.notes.length) ? PlayState.SONG.notes[secIndex] : null;
-					if (sec != null && sec.altAnim)
-						singAnim += '-alt';
-				}
+					singAnim += getSectionAlt(songPos);
 
 				playAnimOnNote(parentChar, note, singAnim);
 
@@ -916,7 +1018,7 @@ class PreviewCamera
 				{
 					note.visible = false;
 					note.kill();
-					return;
+					continue;
 				}
 			}
 
@@ -958,14 +1060,14 @@ class PreviewCamera
 					{
 						note.visible = false;
 						note.kill();
-						return;
+						continue;
 					}
 
 					if (note.clipRect != null && note.clipRect.height <= 0)
 					{
 						note.visible = false;
 						note.kill();
-						return;
+						continue;
 					}
 				}
 				else
@@ -978,7 +1080,7 @@ class PreviewCamera
 				{
 					note.visible = false;
 					note.kill();
-					return;
+					continue;
 				}
 			}
 			else
@@ -988,7 +1090,7 @@ class PreviewCamera
 				{
 					note.visible = false;
 					note.kill();
-					return;
+					continue;
 				}
 			}
 
@@ -1007,13 +1109,20 @@ class PreviewCamera
 					note.flipY = Options.getData("downscroll") == true;
 				note.color = coolStrum.color;
 			}
-		});
+		}
+	}
+
+	inline function getSectionAlt(time:Float):String
+	{
+		var secIndex = Std.int(atoms.TimeUtils.getBeatFromTime(time) / 4.0);
+		var sec = PlayState.SONG?.notes[secIndex];
+		return (sec != null && sec.altAnim) ? '-alt' : '';
 	}
 
 	public function beatHit():Void
 	{
 		if (stage != null) stage.beatHit();
-		danceCharacter(dad);
+		danceCharacter(dad, getSectionAlt(Conductor.songPosition));
 		danceCharacter(boyfriend);
 		danceCharacter(gf);
 	}

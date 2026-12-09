@@ -18,26 +18,47 @@ import ui.FlxScrollableDropDownMenu;
 class ModifyModifierPopup extends FlxSubState
 {
 	public var parentState:ModchartEditor;
+	public var isEditMode:Bool = false;
 
-	static final POPUP_W:Int = 320;
-	static final POPUP_H:Int = 200;
+	static final POPUP_W:Int = 360;
+	static final POPUP_H:Int = 300;
+
+	static final COLOR_PRESETS:Array<{label:String, hex:String}> = [
+		{label: "Auto", hex: ""},
+		{label: "Red", hex: "#FF3B30"},
+		{label: "Orange", hex: "#FF9500"},
+		{label: "Yellow", hex: "#FFCC00"},
+		{label: "Green", hex: "#34C759"},
+		{label: "Cyan", hex: "#32ADE6"},
+		{label: "Blue", hex: "#007AFF"},
+		{label: "Purple", hex: "#AF52DE"},
+		{label: "Pink", hex: "#FF2D55"},
+		{label: "White", hex: "#FFFFFF"}
+	];
 
 	var popupBg:FlxSprite;
 	var titleText:FlxText;
 
+	var targetModDropdown:FlxScrollableDropDownMenu;
 	var nameInput:FlxUIInputText;
 	var modifierDropdown:FlxScrollableDropDownMenu;
+	var colorDropdown:FlxScrollableDropDownMenu;
+	var colorInput:FlxUIInputText;
+	var colorPreview:FlxSprite;
 	var descText:FlxText;
 
 	var createBtn:FlxUIButton;
 	var closeBtn:FlxUIButton;
 
 	var selectedModifier:String = "";
+	var selectedColorHex:String = "";
+	var editingEntry:ModifierEntry = null;
 
-	public function new(parentState:ModchartEditor)
+	public function new(parentState:ModchartEditor, isEditMode:Bool = false)
 	{
 		super();
 		this.parentState = parentState;
+		this.isEditMode = isEditMode;
 	}
 
 	override public function create():Void
@@ -61,7 +82,8 @@ class ModifyModifierPopup extends FlxSubState
 		popupBg.cameras = [cam];
 		add(popupBg);
 
-		titleText = Styles.makeLabel("Create Modifier", px, py + 10, POPUP_W, 20);
+		var editAvailable = isEditMode && parentState.loadedModifiers != null && parentState.loadedModifiers.length > 0;
+		titleText = Styles.makeLabel(editAvailable ? "Edit Modifier" : "Create Modifier", px, py + 10, POPUP_W, 20);
 		titleText.alignment = "center";
 		titleText.cameras = [cam];
 		add(titleText);
@@ -72,10 +94,18 @@ class ModifyModifierPopup extends FlxSubState
 		if (modOptions.length == 0) modOptions = ["cameraZoom"];
 		selectedModifier = modOptions[0];
 
-		var yOff = py + 50;
+		var yOff = py + 45;
 		var fieldW = POPUP_W - 40;
 		var col1x = px + 20;
 		var col2x = px + 130;
+
+		if (editAvailable) {
+			editingEntry = parentState.loadedModifiers[0];
+			var targetLabel = Styles.makeInfoLabel("Modifier:", col1x, yOff, 90);
+			targetLabel.cameras = [cam];
+			add(targetLabel);
+			yOff += 34;
+		}
 
 		var nameLabel = Styles.makeInfoLabel("Name:", col1x, yOff, 90);
 		nameLabel.cameras = [cam];
@@ -86,36 +116,160 @@ class ModifyModifierPopup extends FlxSubState
 		nameInput.cameras = [cam];
 		add(nameInput);
 
-		var modLabel = Styles.makeInfoLabel("Type:", col1x, yOff + 40, 90);
+		var modLabel = Styles.makeInfoLabel("Type:", col1x, yOff + 36, 90);
 		modLabel.cameras = [cam];
 		add(modLabel);
 
-		descText = new FlxText(px + 20, yOff + 70, POPUP_W - 40, getModifierDescription(selectedModifier), 10);
+		var colorLabel = Styles.makeInfoLabel("Color:", col1x, yOff + 72, 90);
+		colorLabel.cameras = [cam];
+		add(colorLabel);
+
+		colorPreview = new FlxSprite(col2x + 125, yOff + 72);
+		colorPreview.makeGraphic(20, 20, FlxColor.WHITE);
+		colorPreview.scrollFactor.set(0, 0);
+		colorPreview.cameras = [cam];
+		add(colorPreview);
+
+		colorInput = new FlxUIInputText(col2x + 150, yOff + 72, 60, "", 12, FlxColor.WHITE, FlxColor.fromRGB(30, 30, 40));
+		colorInput.scrollFactor.set(0, 0);
+		colorInput.cameras = [cam];
+		colorInput.callback = function(text:String, action:String) {
+			selectedColorHex = StringTools.trim(text);
+			updateColorPreview();
+		};
+		add(colorInput);
+
+		descText = new FlxText(px + 20, yOff + 106, POPUP_W - 40, getModifierDescription(selectedModifier), 10);
 		descText.alignment = "center";
 		descText.color = FlxColor.WHITE;
 		descText.scrollFactor.set(0, 0);
 		descText.cameras = [cam];
 		add(descText);
 
-		createBtn = new FlxUIButton(px + 20, py + POPUP_H - 50, "Create", createModifier);
+		createBtn = new FlxUIButton(px + 20, py + POPUP_H - 42, editAvailable ? "Save" : "Create", editAvailable ? saveEditedModifier : createModifier);
 		createBtn.scrollFactor.set(0, 0);
 		createBtn.cameras = [cam];
 		add(createBtn);
 
-		closeBtn = new FlxUIButton(px + POPUP_W - 100, py + POPUP_H - 50, "Close", function() { close(); });
+		closeBtn = new FlxUIButton(px + POPUP_W - 100, py + POPUP_H - 42, "Close", function() { close(); });
 		closeBtn.scrollFactor.set(0, 0);
 		closeBtn.cameras = [cam];
 		add(closeBtn);
 
+		var colorPresetNames = [for (c in COLOR_PRESETS) c.label];
+		colorDropdown = new FlxScrollableDropDownMenu(col2x, yOff + 70, FlxScrollableDropDownMenu.makeStrIdLabelArray(colorPresetNames), function(selectedLabel:String) {
+			for (c in COLOR_PRESETS) {
+				if (c.label == selectedLabel) {
+					selectedColorHex = c.hex;
+					if (colorInput != null) colorInput.text = c.hex;
+					updateColorPreview();
+					break;
+				}
+			}
+		});
+		colorDropdown.selectedLabel = "Auto";
+		colorDropdown.scrollFactor.set(0, 0);
+		colorDropdown.cameras = [cam];
+		add(colorDropdown);
+
 		var modLabels = FlxScrollableDropDownMenu.makeStrIdLabelArray(modOptions);
-		modifierDropdown = new FlxScrollableDropDownMenu(col2x, yOff + 38, modLabels, function(selectedId:String) {
+		modifierDropdown = new FlxScrollableDropDownMenu(col2x, yOff + 34, modLabels, function(selectedId:String) {
 			selectedModifier = selectedId;
 			if (descText != null) descText.text = getModifierDescription(selectedId);
+			updateColorPreview();
 		});
 		modifierDropdown.selectedLabel = selectedModifier;
 		modifierDropdown.scrollFactor.set(0, 0);
 		modifierDropdown.cameras = [cam];
-		add(modifierDropdown); // Add dropdown last so it renders on top and receives mouse events
+		add(modifierDropdown);
+
+		if (editAvailable) {
+			var existingNames = [for (m in parentState.loadedModifiers) m.name];
+			targetModDropdown = new FlxScrollableDropDownMenu(col2x, py + 43, FlxScrollableDropDownMenu.makeStrIdLabelArray(existingNames), function(selectedName:String) {
+				for (m in parentState.loadedModifiers) {
+					if (m.name == selectedName) {
+						loadEntryIntoFields(m);
+						break;
+					}
+				}
+			});
+			targetModDropdown.selectedLabel = editingEntry.name;
+			targetModDropdown.scrollFactor.set(0, 0);
+			targetModDropdown.cameras = [cam];
+			add(targetModDropdown);
+			loadEntryIntoFields(editingEntry);
+		} else {
+			updateColorPreview();
+		}
+	}
+
+	function loadEntryIntoFields(entry:ModifierEntry):Void
+	{
+		editingEntry = entry;
+		if (entry == null) return;
+		if (nameInput != null) nameInput.text = entry.name != null ? entry.name : "";
+		selectedModifier = entry.modifier != null ? entry.modifier : selectedModifier;
+		if (modifierDropdown != null) modifierDropdown.selectedLabel = selectedModifier;
+		if (descText != null) descText.text = getModifierDescription(selectedModifier);
+		selectedColorHex = entry.color != null ? entry.color : "";
+		if (colorInput != null) colorInput.text = selectedColorHex;
+		if (colorDropdown != null) {
+			var matched = "Auto";
+			for (c in COLOR_PRESETS) {
+				if (c.hex != "" && c.hex.toLowerCase() == selectedColorHex.toLowerCase()) {
+					matched = c.label;
+					break;
+				}
+			}
+			colorDropdown.selectedLabel = matched;
+		}
+		updateColorPreview();
+	}
+
+	function updateColorPreview():Void
+	{
+		if (colorPreview == null) return;
+		if (selectedColorHex != null && selectedColorHex != "") {
+			var parsed = FlxColor.fromString(selectedColorHex);
+			if (parsed != null) {
+				colorPreview.color = parsed;
+				return;
+			}
+		}
+		var previewKey = (editingEntry != null && editingEntry.name != null) ? editingEntry.name : selectedModifier;
+		colorPreview.color = ModchartEditor.getColorForModifier(previewKey);
+	}
+
+	function saveEditedModifier():Void
+	{
+		if (editingEntry == null) {
+			close();
+			return;
+		}
+		var oldName = editingEntry.name;
+		var newName = StringTools.trim(nameInput.text);
+		if (newName == "") newName = selectedModifier;
+
+		if (newName != oldName) {
+			for (p in parentState.timelinePlacements) {
+				if (p != null && p.modifierRef == oldName) p.modifierRef = newName;
+			}
+			if (parentState.songStartData != null && parentState.songStartData.modifierRef == oldName) {
+				parentState.songStartData.modifierRef = newName;
+			}
+		}
+
+		editingEntry.name = newName;
+		editingEntry.modifier = selectedModifier;
+		var cleanColor = StringTools.trim(colorInput != null ? colorInput.text : selectedColorHex);
+		editingEntry.color = (cleanColor != "" && FlxColor.fromString(cleanColor) != null) ? cleanColor : null;
+
+		parentState.hasUnsavedChanges = true;
+		parentState.refreshUnrolledPlacements();
+		parentState.buildTimelineRows();
+		if (parentState.modifierTimeline != null) parentState.modifierTimeline.loadPlacements();
+		parentState.evaluateAllCameraData(parentState.curDecStep);
+		close();
 	}
 
 	function createModifier():Void
@@ -137,16 +291,19 @@ class ModifyModifierPopup extends FlxSubState
 			finalName = rawName + " (" + count + ")";
 		}
 
+		var cleanColor = StringTools.trim(colorInput != null ? colorInput.text : selectedColorHex);
 		var entry:ModifierEntry = {
 			name: finalName,
 			modifier: selectedModifier,
 			value: ModifierRegistry.getDefaultValue(selectedModifier),
 			duration: null,
 			ease: null,
+			color: (cleanColor != "" && FlxColor.fromString(cleanColor) != null) ? cleanColor : null,
 			type: "set"
 		};
 		parentState.loadedModifiers.push(entry);
 
+		parentState.hasUnsavedChanges = true;
 		parentState.buildTimelineRows();
 		close();
 	}

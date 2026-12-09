@@ -28,6 +28,8 @@ class CameraEventHandler
 	public var lerpSpeed:Float = 0.04;
 	public var followDisabled:Bool = false;
 	public var transformState:camera.utilities.CameraUtilities.CameraTransformState = new camera.utilities.CameraUtilities.CameraTransformState();
+	var _activeData:CameraEventData;
+	var _dataGetter:(id:String, def:Float)->Float;
 
 	public function new(data:CameraEventsSaveData, camGame:FlxCamera, camHUD:FlxCamera)
 	{
@@ -65,6 +67,10 @@ class CameraEventHandler
 		this.camGame = camGame;
 		this.camHUD = camHUD;
 
+		_dataGetter = function(id:String, def:Float):Float {
+			return _activeData.get(id, def);
+		};
+
 		evaluator = new camera.utilities.ModifierEvaluator(modifiers, finalPlacements, songStart);
 	}
 
@@ -83,17 +89,8 @@ class CameraEventHandler
 
 		if (dad != null && boyfriend != null) {
 			try {
-				var song:Dynamic = null;
-				try { song = PlayState.SONG; } catch(e:Dynamic) {}
-				if (song == null) {
-					var state:Dynamic = flixel.FlxG.state;
-					if (state != null) song = Reflect.field(state, "SONG");
-				}
-				var state:Dynamic = flixel.FlxG.state;
-				var gfObj:Dynamic = (state != null) ? Reflect.field(state, "gf") : null;
-
 				var targetPoint = camera.utilities.CameraUtilities.getChartCameraTarget(
-					boyfriend, dad, gfObj, stage, song, curStep,
+					boyfriend, dad, PlayState.gf, stage, PlayState.SONG, curStep,
 					data.get("followChart", 0.0),
 					data.get("cameracenter", 1.0) >= 0.5,
 					data.get("turnDad", 0.0),
@@ -104,10 +101,13 @@ class CameraEventHandler
 				targetPoint.put();
 
 				var dadSing = camera.utilities.CameraUtilities.getSingOffset(dad, data.get("trackSingDirections_dad", data.get("trackSingDirections", 0.0)));
+				var dadSingX = dadSing.x;
+				var dadSingY = dadSing.y;
+				var dadSingAngle = dadSing.angle;
 				var bfSing = camera.utilities.CameraUtilities.getSingOffset(boyfriend, data.get("trackSingDirections_bf", data.get("trackSingDirections", 0.0)));
-				targetSingOffsetX = dadSing.x + bfSing.x;
-				targetSingOffsetY = dadSing.y + bfSing.y;
-				targetSingAngle = dadSing.angle + bfSing.angle;
+				targetSingOffsetX = dadSingX + bfSing.x;
+				targetSingOffsetY = dadSingY + bfSing.y;
+				targetSingAngle = dadSingAngle + bfSing.angle;
 			} catch(e:Dynamic) {}
 		}
 
@@ -128,18 +128,21 @@ class CameraEventHandler
 
 	public function applyCameraData(data:CameraEventData, elapsed:Float, defaultCamZoom:Float, defaultHudCamZoom:Float, cameraZoomSpeed:Float):Void
 	{
-		if (!followDisabled) {
+		var snapImmediate:Bool = !followDisabled;
+		if (snapImmediate) {
 			camGame.follow(null);
 			followDisabled = true;
 		}
 
+		_activeData = data;
 		camera.utilities.CameraUtilities.applyCameraTransform(
 			camGame,
-			function(id, def) return data.get(id, def),
+			_dataGetter,
 			data.targetX, data.targetY,
 			data.singOffsetX, data.singOffsetY, data.singAngle,
 			transformState,
-			elapsed, defaultCamZoom, cameraZoomSpeed
+			elapsed, defaultCamZoom, cameraZoomSpeed,
+			true, snapImmediate
 		);
 
 		var hudLerp:Float = (elapsed * 3) * cameraZoomSpeed;
@@ -160,20 +163,31 @@ class CameraEventHandler
 		return null;
 	}
 
+	static final DAD_FIELDS:Array<String> = ["dad", "dadCharacter", "player2"];
+	static final BF_FIELDS:Array<String> = ["boyfriend", "bf", "player1"];
+	static final STAGE_FIELDS:Array<String> = ["stage", "stageGroup"];
+
 	public function update(elapsed:Float, curDecStep:Float, defaultCamZoom:Float, defaultHudCamZoom:Float, cameraZoomSpeed:Float):Void
 	{
-		var state:Dynamic = FlxG.state;
-		if (state != null) {
-			try {
-				var newDad = getFieldSafe(state, ["dad", "dadCharacter", "player2"]);
-				if (newDad != null && newDad != dad) dad = newDad;
-				
-				var newBf = getFieldSafe(state, ["boyfriend", "bf", "player1"]);
-				if (newBf != null && newBf != boyfriend) boyfriend = newBf;
-				
-				var newStage = getFieldSafe(state, ["stage", "stageGroup"]);
-				if (newStage != null && newStage != stage) stage = newStage;
-			} catch(e:Dynamic) {}
+		if (Std.isOfType(FlxG.state, PlayState)) {
+			var ps:PlayState = cast FlxG.state;
+			dad = PlayState.dad;
+			boyfriend = PlayState.boyfriend;
+			stage = ps.stage;
+		} else {
+			var state:Dynamic = FlxG.state;
+			if (state != null) {
+				try {
+					var newDad = getFieldSafe(state, DAD_FIELDS);
+					if (newDad != null && newDad != dad) dad = newDad;
+					
+					var newBf = getFieldSafe(state, BF_FIELDS);
+					if (newBf != null && newBf != boyfriend) boyfriend = newBf;
+					
+					var newStage = getFieldSafe(state, STAGE_FIELDS);
+					if (newStage != null && newStage != stage) stage = newStage;
+				} catch(e:Dynamic) {}
+			}
 		}
 
 		var data = getCameraData(curDecStep);

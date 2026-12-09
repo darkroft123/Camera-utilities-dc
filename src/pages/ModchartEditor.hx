@@ -53,6 +53,14 @@ class ModchartEditor extends MusicBeatState
 	public static function getColorForModifier(modName:String):FlxColor
 	{
 		if (modName == null) return flixel.util.FlxColor.GRAY;
+		if (instance != null && instance.loadedModifiers != null) {
+			for (m in instance.loadedModifiers) {
+				if (m != null && (m.name == modName || m.modifier == modName) && m.color != null && m.color != "") {
+					var parsed = flixel.util.FlxColor.fromString(m.color);
+					if (parsed != null) return parsed;
+				}
+			}
+		}
 		var hash = 0;
 		for (i in 0...modName.length) {
 			hash = modName.charCodeAt(i) + ((hash << 5) - hash);
@@ -124,6 +132,9 @@ class ModchartEditor extends MusicBeatState
 	public var editTypeDropdown:flixel.addons.ui.FlxUIDropDownMenu;
 	public var editEaseDropdown:ui.FlxScrollableDropDownMenu;
 	public var editSongModDropdown:flixel.addons.ui.FlxUIDropDownMenu;
+	public var songStartLabel:FlxText;
+	public var songStartDropdown:ui.FlxScrollableDropDownMenu;
+	public var songStartData:camera.ModchartData.SongStartData = null;
 	public var editSongModLabel:FlxText;
 	public var editEventNameInput:flixel.addons.ui.FlxUIInputText;
 	public var editEventNameLabel:FlxText;
@@ -175,9 +186,9 @@ class ModchartEditor extends MusicBeatState
 		unrolledPlacements.sort(function(a, b) return (a.beat < b.beat) ? -1 : ((a.beat > b.beat) ? 1 : 0));
 		
 		if (evaluator == null) {
-			evaluator = new camera.utilities.ModifierEvaluator(loadedModifiers, unrolledPlacements, null);
+			evaluator = new camera.utilities.ModifierEvaluator(loadedModifiers, unrolledPlacements, songStartData);
 		} else {
-			evaluator.refresh(loadedModifiers, unrolledPlacements, null);
+			evaluator.refresh(loadedModifiers, unrolledPlacements, songStartData);
 		}
 	}
 
@@ -266,6 +277,26 @@ class ModchartEditor extends MusicBeatState
 		timelineWindowTitle.scrollFactor.set(0, 1);
 		timelineWindowTitle.cameras = [camEditor];
 		add(timelineWindowTitle);
+
+		var songStartX = Std.int(EditorLayout.LIST_COL_W + (EditorLayout.SEP_W * 2) + 10);
+		songStartLabel = new FlxText(songStartX, EditorLayout.timelineWindowY + 7, 85, "Song Start:", 12);
+		songStartLabel.setFormat(Paths.font("vcr.ttf"), 12, 0xFFCCCCCC);
+		songStartLabel.scrollFactor.set(0, 0);
+		songStartLabel.cameras = [camEditorTop];
+		add(songStartLabel);
+
+		var startModOptions:Array<String> = ["cameracenter", "followChart", "turnDad", "turnBf"];
+		for (key in ModifierRegistry.definitions.keys()) {
+			if (!startModOptions.contains(key)) startModOptions.push(key);
+		}
+		songStartDropdown = new ui.FlxScrollableDropDownMenu(songStartX + 86, EditorLayout.timelineWindowY + 4, ui.FlxScrollableDropDownMenu.makeStrIdLabelArray(startModOptions), function(id:String) {
+			setSongStartModifier(id);
+		});
+		songStartDropdown.dropDirection = flixel.addons.ui.FlxUIDropDownMenu.FlxUIDropDownMenuDropDirection.Up;
+		songStartDropdown.selectedLabel = "cameracenter";
+		songStartDropdown.scrollFactor.set(0, 0);
+		songStartDropdown.cameras = [camEditorTop];
+		add(songStartDropdown);
 
 		// --- CNE Value column background (dark blue-gray) ---
 
@@ -397,7 +428,7 @@ class ModchartEditor extends MusicBeatState
 		add(editRepeatGapLabel);
 
 		editRepeatGapInput = new flixel.addons.ui.FlxUIInputText(0, 0, 40, "1.0", 12, FlxColor.WHITE, FlxColor.fromRGB(30, 30, 40));
-		editRepeatGapStepper = new flixel.addons.ui.FlxUINumericStepper(rx5, eScreenY + editPanelOffsetY_Base + 82, 0.25, 1.0, 0.25, 128, 2, flixel.addons.ui.FlxUINumericStepper.STACK_HORIZONTAL, editRepeatGapInput);
+		editRepeatGapStepper = new flixel.addons.ui.FlxUINumericStepper(rx5, eScreenY + editPanelOffsetY_Base + 82, 0.25, 1.0, 0.25, 999, 2, flixel.addons.ui.FlxUINumericStepper.STACK_HORIZONTAL, editRepeatGapInput);
 		editRepeatGapStepper.name = "repeat_gap";
 		editRepeatGapStepper.scrollFactor.set();
 		editRepeatGapStepper.cameras = [eCam];
@@ -587,7 +618,7 @@ class ModchartEditor extends MusicBeatState
 		menus = [
 			{name:"File", items:["Save","Save As","Import Events","Auto Save (OFF)","Exit"]},
 			{name:"Edit", items:["Copy","Paste","Cut","Delete","Shift Selection Left","Shift Selection Right"]},
-			{name:"Modchart", items:["Create Modifier", "Delete Modifier"]},
+			{name:"Modchart", items:["Create Modifier", "Edit Modifier", "Delete Modifier"]},
 			{name:"View", items:["Fullscreen","Swap Scroll"]},
 			{name:"Playback", items:["Play/Pause","+ speed 25%","reset speed","- speed 25%"]},
 			{name:"Song", items:["Go back to the start","Go to the end","Mute Inst","Mute Vocals"]},
@@ -663,7 +694,8 @@ class ModchartEditor extends MusicBeatState
 				if (mod != null)
 				{
 					var modName = (mod.modifier != null) ? mod.modifier : ((mod.name != null) ? mod.name : "");
-					var modColor = getColorForModifier(modName);
+					var colorKey = (mod.name != null && mod.name != "") ? mod.name : modName;
+					var modColor = getColorForModifier(colorKey);
 					
 					// Tint entire row across the whole timeline with modifier color
 					// Alternating subtle tone to keep adjacent rows distinct
@@ -825,8 +857,9 @@ class ModchartEditor extends MusicBeatState
 			case "Modchart":
 				switch (itemIndex)
 				{
-					case 0: openModifierEditor();
-					case 1: openDeleteModifierEditor();
+					case 0: openModifierEditor(false);
+					case 1: openModifierEditor(true);
+					case 2: openDeleteModifierEditor();
 				}
 			case "View":
 				switch (itemIndex)
@@ -881,8 +914,12 @@ class ModchartEditor extends MusicBeatState
 	{
 		for (pl in timelinePlacements) {
 			if (pl.modifierRef != modRef) continue;
-			var plEnd = pl.beat + ((pl.duration != null && pl.duration > 0) ? pl.duration : 1);
-			if (beat >= pl.beat && beat < plEnd) return pl;
+			if (pl.type == "set") {
+				if (Math.abs(beat - pl.beat) < 0.001) return pl;
+			} else {
+				var plEnd = pl.beat + ((pl.duration != null && pl.duration > 0) ? pl.duration : 1);
+				if (beat >= pl.beat && beat < plEnd) return pl;
+			}
 		}
 		return null;
 	}
@@ -1027,6 +1064,11 @@ class ModchartEditor extends MusicBeatState
 		camTimelineList.y = timelineY;
 		if (camTimelineEdit != null) camTimelineEdit.y = timelineY;
 		camTimeline.y = timelineY;
+		var showTimelineBar = camEditor.scroll.y > -355;
+		songStartLabel.y = (EditorLayout.timelineWindowY + 7) - camEditor.scroll.y;
+		songStartLabel.visible = showTimelineBar;
+		songStartDropdown.y = (EditorLayout.timelineWindowY + 4) - camEditor.scroll.y;
+		songStartDropdown.visible = showTimelineBar;
 
 		if (subState == null) menuBar.updateHover(this);
 
@@ -1768,9 +1810,9 @@ class ModchartEditor extends MusicBeatState
 		}
 	}
 
-	public function openModifierEditor():Void
+	public function openModifierEditor(isEdit:Bool = false):Void
 	{
-		openSubState(new substates.ModifyModifierPopup(this));
+		openSubState(new substates.ModifyModifierPopup(this, isEdit));
 	}
 
 	public function openDeleteModifierEditor():Void
@@ -1830,6 +1872,99 @@ class ModchartEditor extends MusicBeatState
 		#end
 	}
 
+	function setSongStartModifier(modId:String):Void
+	{
+		if (modId == null || modId == "") return;
+		var prevRef:String = (songStartData != null) ? songStartData.modifierRef : null;
+		songStartData = { modifierRef: modId, value: 1, type: "set", duration: 1, ease: "linear" };
+
+		// Replace previous beat < 0 songStart placement (or update in place)
+		var replaced = false;
+		for (p in timelinePlacements) {
+			if (p != null && p.beat < 0 && (prevRef == null || p.modifierRef == prevRef || p.modifierRef == modId)) {
+				p.modifierRef = modId;
+				p.value = 1;
+				p.type = "set";
+				p.duration = 1;
+				p.ease = "linear";
+				replaced = true;
+				break;
+			}
+		}
+		if (!replaced) {
+			timelinePlacements.push({
+				modifierRef: modId,
+				value: 1,
+				type: "set",
+				duration: 1,
+				ease: "linear",
+				beat: -4.0,
+				repeat: null
+			});
+		}
+
+		ensureModifierExists(modId);
+		hasUnsavedChanges = true;
+		refreshUnrolledPlacements();
+		buildTimelineRows();
+		if (modifierTimeline != null) modifierTimeline.loadPlacements();
+		evaluateAllCameraData(curDecStep);
+	}
+
+	function ensureModifierExists(ref:String):Void
+	{
+		if (ref == null || ref == "") return;
+		for (m in loadedModifiers) {
+			if (m != null && (m.name == ref || m.modifier == ref)) return;
+		}
+		loadedModifiers.push({
+			name: ref,
+			modifier: ref,
+			value: ModifierRegistry.getDefaultValue(ref),
+			type: "set"
+		});
+	}
+
+	function applyLoadedCameraData(data:camera.ModchartData.CameraEventsSaveData):Void
+	{
+		loadedModifiers = [];
+		timelinePlacements = [];
+
+		if (data.modifiers != null) loadedModifiers = data.modifiers;
+		if (data.placements != null) timelinePlacements = data.placements;
+		if (data.songStart != null) {
+			var ss:camera.ModchartData.SongStartData = data.songStart;
+			songStartData = ss;
+			if (ss != null && ss.modifierRef != null) {
+				if (songStartDropdown != null) songStartDropdown.selectedLabel = ss.modifierRef;
+				var ssBeat:Float = -4.0;
+				var ssDur:Float = (ss.duration != null && ss.duration > 0) ? ss.duration : 1;
+				var existsInPlacements = false;
+				for (p in timelinePlacements) {
+					if (p != null && p.beat < 0 && p.modifierRef == ss.modifierRef) {
+						existsInPlacements = true;
+						break;
+					}
+				}
+				if (!existsInPlacements) {
+					timelinePlacements.push({
+						modifierRef: ss.modifierRef,
+						value: ss.value,
+						type: ss.type,
+						duration: ssDur,
+						ease: ss.ease,
+						beat: ssBeat,
+						repeat: null
+					});
+				}
+			}
+		}
+
+		for (p in timelinePlacements) {
+			if (p != null) ensureModifierExists(p.modifierRef);
+		}
+	}
+
 	public function loadCameraEvents():Void
 	{
 		loadedModifiers = [];
@@ -1842,34 +1977,8 @@ class ModchartEditor extends MusicBeatState
 			{
 				var content = sys.io.File.getContent(path);
 				var data:CameraEventsSaveData = haxe.Json.parse(content);
-				if (data.modifiers != null) loadedModifiers = data.modifiers;
-				if (data.placements != null) timelinePlacements = data.placements;
-				if (data.songStart != null) {
-					var ss:camera.ModchartData.SongStartData = data.songStart;
-					if (ss != null && ss.modifierRef != null) {
-						var ssBeat:Float = -4.0;
-						var ssDur:Float = (ss.duration != null && ss.duration > 0) ? ss.duration : 1;
-						var existsInPlacements = false;
-						for (p in timelinePlacements) {
-							if (p != null && p.beat < 0 && p.modifierRef == ss.modifierRef) {
-								existsInPlacements = true;
-								break;
-							}
-						}
-						if (!existsInPlacements) {
-							timelinePlacements.push({
-								modifierRef: ss.modifierRef,
-								value: ss.value,
-								type: ss.type,
-								duration: ssDur,
-								ease: ss.ease,
-								beat: ssBeat,
-								repeat: null
-							});
-						}
-					}
-				}
-				
+				applyLoadedCameraData(data);
+
 				refreshUnrolledPlacements();
 				buildTimelineRows();
 			}
@@ -1905,38 +2014,8 @@ class ModchartEditor extends MusicBeatState
 		try {
 			var content = _file.data.toString();
 			var data:camera.ModchartData.CameraEventsSaveData = haxe.Json.parse(content);
-			
-			loadedModifiers = [];
-			timelinePlacements = [];
-			
-			if (data.modifiers != null) loadedModifiers = data.modifiers;
-			if (data.placements != null) timelinePlacements = data.placements;
-			if (data.songStart != null) {
-				var ss:camera.ModchartData.SongStartData = data.songStart;
-				if (ss != null && ss.modifierRef != null) {
-					var ssBeat:Float = -4.0;
-					var ssDur:Float = (ss.duration != null && ss.duration > 0) ? ss.duration : 1;
-					var existsInPlacements = false;
-					for (p in timelinePlacements) {
-						if (p != null && p.beat < 0 && p.modifierRef == ss.modifierRef) {
-							existsInPlacements = true;
-							break;
-						}
-					}
-					if (!existsInPlacements) {
-						timelinePlacements.push({
-							modifierRef: ss.modifierRef,
-							value: ss.value,
-							type: ss.type,
-							duration: ssDur,
-							ease: ss.ease,
-							beat: ssBeat,
-							repeat: null
-						});
-					}
-				}
-			}
-			
+			applyLoadedCameraData(data);
+
 			if (modifierTimeline != null) modifierTimeline.loadPlacements();
 			buildTimelineRows();
 			selectedPlacement = null;
@@ -1964,6 +2043,7 @@ class ModchartEditor extends MusicBeatState
 			var cleanM:Dynamic = { name: m.name, modifier: m.modifier, value: m.value, type: m.type };
 			if (m.duration != null) Reflect.setField(cleanM, "duration", m.duration);
 			if (m.ease != null) Reflect.setField(cleanM, "ease", m.ease);
+			if (m.color != null && m.color != "") Reflect.setField(cleanM, "color", m.color);
 			cleanModifiers.push(cleanM);
 		}
 
@@ -1986,7 +2066,7 @@ class ModchartEditor extends MusicBeatState
 		}
 
 		if (cleanSongStart == null) {
-			cleanSongStart = { modifierRef: "cameracenter", value: 1, type: "set", duration: 1, ease: "linear" };
+			cleanSongStart = (songStartData != null) ? songStartData : { modifierRef: "cameracenter", value: 1, type: "set", duration: 1, ease: "linear" };
 		}
 		
 		var data:Dynamic = { modifiers: cleanModifiers, placements: cleanPlacements, songStart: cleanSongStart };

@@ -25,8 +25,15 @@ typedef ModifierTrack = {
 
 class ModifierEvaluator
 {
+	static final TWEEN_CHECK_MODS:Array<String> = [
+		"cameraPosX", "cameraPosY", "cameracenter", "turnDad", "turnBf",
+		"cameraZoom", "cameraAngle", "cameraScale", "cameraScaleX", "cameraScaleY", "followChart"
+	];
+
 	public var tracks:Array<ModifierTrack> = [];
 	public var activeTweenMods:Map<String, Bool> = new Map();
+	var groupedTracks:Map<String, Array<ModifierTrack>> = new Map();
+	var activeEvalEntries:Array<{key:String, list:Array<ModifierTrack>}> = [];
 
 	public function new(modifiers:Array<ModifierEntry>, placements:Array<TimelineModifierPlacement>, songStart:SongStartData)
 	{
@@ -103,6 +110,35 @@ class ModifierEvaluator
 			t.placements.sort(function(a, b) return (a.startStep < b.startStep) ? -1 : ((a.startStep > b.startStep) ? 1 : 0));
 		}
 
+		groupedTracks.clear();
+		activeEvalEntries = [];
+		var groupedKeys:Array<String> = [];
+		for (t in tracks) {
+			if (t.modifier == null) continue;
+			var lower = t.modifier.toLowerCase();
+			var list = groupedTracks.get(lower);
+			if (list == null) {
+				list = [];
+				groupedTracks.set(lower, list);
+				groupedKeys.push(t.modifier);
+			}
+			list.push(t);
+		}
+		for (k in groupedKeys) {
+			var list = groupedTracks.get(k.toLowerCase());
+			var defVal = ModifierRegistry.getDefaultValue(k);
+			var hasActivity = false;
+			for (t in list) {
+				if (t.placements.length > 0 || t.songStart != null || t.baseValue != defVal) {
+					hasActivity = true;
+					break;
+				}
+			}
+			if (hasActivity) {
+				activeEvalEntries.push({key: k, list: list});
+			}
+		}
+
 		if (songStart != null) {
 			var targetTrack = findTrack(songStart.modifierRef);
 			var durSteps:Float = ((songStart.duration != null && songStart.duration > 0) ? songStart.duration : 1) * 4;
@@ -172,29 +208,21 @@ class ModifierEvaluator
 
 		if (track.songStart != null) {
 			var st = track.songStart;
-			if (step >= st.startStep + st.durSteps) {
+			if (st.type != "tween" || step >= st.startStep + st.durSteps) {
 				result = st.value;
 				lastVal = result;
 			} else if (step >= st.startStep && step < st.startStep + st.durSteps) {
-				if (st.type == "tween") {
-					activeTweenMods.set(modifierId, true);
-					var t = st.durSteps > 0 ? (step - st.startStep) / st.durSteps : 1.0;
-					if (t < 0.0) t = 0.0; else if (t > 1.0) t = 1.0;
-					if (st.easeFunc != null) t = st.easeFunc(t);
-					if (Math.isNaN(t)) t = 1.0;
-					return lastVal + (st.value - lastVal) * t;
-				} else {
-					result = st.value;
-					lastVal = result;
-				}
+				activeTweenMods.set(modifierId, true);
+				var t = st.durSteps > 0 ? (step - st.startStep) / st.durSteps : 1.0;
+				if (t < 0.0) t = 0.0; else if (t > 1.0) t = 1.0;
+				if (st.easeFunc != null) t = st.easeFunc(t);
+				if (Math.isNaN(t)) t = 1.0;
+				return lastVal + (st.value - lastVal) * t;
 			}
 		}
 
 		for (pl in track.placements) {
 			if (step < pl.startStep) {
-				if (pl.startStep <= 0 && pl.type == "set") {
-					result = pl.value;
-				}
 				break;
 			}
 
@@ -217,7 +245,16 @@ class ModifierEvaluator
 
 	public function getModifierValue(modifierId:String, step:Float):Float
 	{
-		var found = false;
+		var lower = modifierId != null ? modifierId.toLowerCase() : "";
+		var list = groupedTracks.get(lower);
+		if (list == null || list.length == 0) {
+			return ModifierRegistry.getDefaultValue(modifierId);
+		}
+		return evalTrackList(modifierId, list, step);
+	}
+
+	inline function evalTrackList(modifierId:String, list:Array<ModifierTrack>, step:Float):Float
+	{
 		var isMultiplicative = (modifierId == "cameraZoom" || modifierId == "cameraScale" || modifierId == "cameraScaleX" || modifierId == "cameraScaleY");
 		var isSum = (isBumpModifier(modifierId) || StringTools.startsWith(modifierId, "cameraPerlin") || modifierId == "cameraAngle" || modifierId == "cameraPosX" || modifierId == "cameraPosY" || modifierId == "cameraFly" || modifierId == "turnDad" || modifierId == "turnBf");
 
@@ -226,25 +263,18 @@ class ModifierEvaluator
 		var maxVal:Float = 0.0;
 		var hasAssignedVal:Bool = false;
 
-		for (t in tracks) {
-			if (t.modifier == modifierId || (t.modifier != null && t.modifier.toLowerCase() == modifierId.toLowerCase())) {
-				found = true;
-				var val = getTrackValue(t, step);
-				if (isMultiplicative) {
-					combinedMultiplier *= val;
-				} else if (isSum) {
-					totalSum += val;
-				} else {
-					if (!hasAssignedVal || val > maxVal) {
-						maxVal = val;
-						hasAssignedVal = true;
-					}
+		for (t in list) {
+			var val = getTrackValue(t, step);
+			if (isMultiplicative) {
+				combinedMultiplier *= val;
+			} else if (isSum) {
+				totalSum += val;
+			} else {
+				if (!hasAssignedVal || val > maxVal) {
+					maxVal = val;
+					hasAssignedVal = true;
 				}
 			}
-		}
-
-		if (!found) {
-			return ModifierRegistry.getDefaultValue(modifierId);
 		}
 
 		if (isMultiplicative) return combinedMultiplier;
@@ -261,14 +291,11 @@ class ModifierEvaluator
 		var data = cachedCameraData;
 		data.clear();
 
-		// Dynamically evaluate only active tracks - unplaced modifiers fallback to default in CameraEventData.get() O(1)
-		for (t in tracks) {
-			if (!data.values.exists(t.modifier)) {
-				data.set(t.modifier, getModifierValue(t.modifier, step));
-			}
+		for (entry in activeEvalEntries) {
+			data.set(entry.key, evalTrackList(entry.key, entry.list, step));
 		}
 		
-		data.hasTween = isTweenActiveFor(["cameraPosX", "cameraPosY", "cameracenter", "turnDad", "turnBf", "cameraZoom", "cameraAngle", "cameraScale", "cameraScaleX", "cameraScaleY", "followChart"]);
+		data.hasTween = isTweenActiveFor(TWEEN_CHECK_MODS);
 		return data;
 	}
 
