@@ -18,6 +18,8 @@ typedef TimelineModifierPlacement = {
 	@:optional var ease:String;
 	var beat:Float;
 	@:optional var repeat:Array<Dynamic>; // [bool_enabled, int_count, float_gap]
+	@:optional var applyGame:Null<Bool>;
+	@:optional var applyHud:Null<Bool>;
 }
 
 typedef SongStartData = {
@@ -27,6 +29,8 @@ typedef SongStartData = {
 	@:optional var duration:Null<Float>;
 	@:optional var ease:String;
 	var type:String; // "set" | "tween"
+	@:optional var applyGame:Null<Bool>;
+	@:optional var applyHud:Null<Bool>;
 }
 
 typedef CameraEventsSaveData = {

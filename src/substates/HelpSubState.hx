@@ -67,13 +67,13 @@ class HelpSubState extends FlxSubState
 		add(accentBar);
 
 		titleText = new FlxText(px + 24, py + 16, PANEL_W - 48, "", 20);
-		titleText.setFormat(Paths.font("vcr.ttf"), 20, ACCENT, "left");
+		titleText.setFormat(Paths.font("vcr.ttf"), 20, FlxColor.WHITE, "left");
 		titleText.scrollFactor.set(0, 0);
 		titleText.cameras = [cam];
 		add(titleText);
 
 		bodyText = new FlxText(px + 24, py + 48, PANEL_W - 48, "", 14);
-		bodyText.setFormat(Paths.font("vcr.ttf"), 14, 0xFFCCCCCC, "left");
+		bodyText.setFormat(Paths.font("vcr.ttf"), 14, FlxColor.WHITE, "left");
 		bodyText.scrollFactor.set(0, 0);
 		bodyText.cameras = [cam];
 		add(bodyText);
@@ -85,7 +85,7 @@ class HelpSubState extends FlxSubState
 		add(graphicLayer);
 
 		pageText = new FlxText(px + 24, py + PANEL_H - 44, PANEL_W - 48, "", 12);
-		pageText.setFormat(Paths.font("vcr.ttf"), 12, 0xFF666666, "right");
+		pageText.setFormat(Paths.font("vcr.ttf"), 12, FlxColor.WHITE, "right");
 		pageText.scrollFactor.set(0, 0);
 		pageText.cameras = [cam];
 		add(pageText);
@@ -123,7 +123,7 @@ class HelpSubState extends FlxSubState
 	function makeBtnLabel(bg:FlxSprite, txt:String):FlxText
 	{
 		var t = new FlxText(bg.x, bg.y + 5, bg.width, txt, 13);
-		t.setFormat(Paths.font("vcr.ttf"), 13, 0xFFDDDDDD, "center");
+		t.setFormat(Paths.font("vcr.ttf"), 13, FlxColor.WHITE, "center");
 		return t;
 	}
 
@@ -250,17 +250,17 @@ class HelpSubState extends FlxSubState
 			drawRect(bx + 75, by, 1, 16, 0xFF50A0F0);
 		}
 
-		drawText(gx, gy + gridH + 6, "^ Modifier rows (Y axis)", 11, 0xFF888888);
-		drawText(gx + gridW - 160, gy + gridH + 6, "Beats (X axis) >", 11, 0xFF888888);
+		drawText(gx, gy + gridH + 6, "^ Modifier rows (Y axis)", 11, FlxColor.WHITE);
+		drawText(gx + gridW - 160, gy + gridH + 6, "Beats (X axis) >", 11, FlxColor.WHITE);
 
 		var infoY = gy + gridH + 30;
 		drawRect(gx, infoY, 14, 14, 0x44FFCC00);
-		drawText(gx + 22, infoY, "Yellow zone = pre-song area (beats -4 to 0)", 11, 0xFFBBBBBB);
+		drawText(gx + 22, infoY, "Yellow zone = pre-song area (beats -4 to 0)", 11, FlxColor.WHITE);
 
 		drawRect(gx + 380, infoY, 14, 14, 0xAA12121A);
 		drawLine(gx + 380, infoY, gx + 394, infoY, 0xFF50A0F0);
 		drawLine(gx + 380, infoY + 14, gx + 394, infoY + 14, 0xFF50A0F0);
-		drawText(gx + 402, infoY, "Event block (tween type)", 11, 0xFFBBBBBB);
+		drawText(gx + 402, infoY, "Event block (tween type)", 11, FlxColor.WHITE);
 	}
 
 	// === PAGE 1: Create Modifier ===
@@ -283,8 +283,8 @@ class HelpSubState extends FlxSubState
 		{
 			var ty = gy + i * 28;
 			drawRect(gx, ty, 6, 20, types[i].color);
-			drawText(gx + 16, ty + 2, types[i].name, 13, 0xFFEEEEEE);
-			drawText(gx + 200, ty + 2, "- " + types[i].desc, 13, 0xFF999999);
+			drawText(gx + 16, ty + 2, types[i].name, 13, FlxColor.WHITE);
+			drawText(gx + 200, ty + 2, "- " + types[i].desc, 13, FlxColor.WHITE);
 		}
 
 		var exY = gy + types.length * 28 + 30;
@@ -297,13 +297,13 @@ class HelpSubState extends FlxSubState
 		drawRect(dialogX, dialogY, dialogW, dialogH, 0xFF222233);
 		drawRect(dialogX, dialogY, dialogW, 3, ACCENT);
 
-		drawText(dialogX + 16, dialogY + 14, "Create Modifier", 13, 0xFFEEEEEE);
+		drawText(dialogX + 16, dialogY + 14, "Create Modifier", 13, FlxColor.WHITE);
 
-		drawText(dialogX + 16, dialogY + 40, "Name:", 12, 0xFF888888);
+		drawText(dialogX + 16, dialogY + 40, "Name:", 12, FlxColor.WHITE);
 		drawRect(dialogX + 70, dialogY + 38, 180, 20, 0xFF1A1A2E);
-		drawText(dialogX + 78, dialogY + 40, "Intro Zoom", 12, 0xFFEEEEEE);
+		drawText(dialogX + 78, dialogY + 40, "Intro Zoom", 12, FlxColor.WHITE);
 
-		drawText(dialogX + 16, dialogY + 68, "Type:", 12, 0xFF888888);
+		drawText(dialogX + 16, dialogY + 68, "Type:", 12, FlxColor.WHITE);
 		drawRect(dialogX + 70, dialogY + 66, 140, 20, 0xFF1A1A2E);
 		drawText(dialogX + 78, dialogY + 68, "cameraZoom", 12, 0xFFCC4444);
 
@@ -311,7 +311,7 @@ class HelpSubState extends FlxSubState
 		drawText(resultX, exY, "Result:", 13, ACCENT);
 		drawRect(resultX, exY + 24, 200, 24, 0xFF2A2A3E);
 		drawRect(resultX, exY + 24, 4, 24, 0xFFCC4444);
-		drawText(resultX + 14, exY + 30, "Intro Zoom", 12, 0xFFEEEEEE);
+		drawText(resultX + 14, exY + 30, "Intro Zoom", 12, FlxColor.WHITE);
 		drawText(resultX + 14, exY + 44, "cameraZoom", 11, 0xFFCC4444);
 	}
 
@@ -347,13 +347,13 @@ class HelpSubState extends FlxSubState
 		drawText(blockX + 10, gy + 18, "New event", 11, 0xFF50A0F0);
 
 		var arrowY = gy + gridH + 22;
-		drawText(gx + 50, arrowY, "Click 1", 12, 0xFF888888);
+		drawText(gx + 50, arrowY, "Click 1", 12, FlxColor.WHITE);
 		drawLine(gx + 105, arrowY + 6, gx + 140, arrowY + 6, 0xFF888888);
 		drawText(gx + 150, arrowY, "Click 2", 12, 0xFF50A0F0);
 		drawText(gx + 210, arrowY, "= Event Created!", 12, 0xFF50A0F0);
 
 		var selY = arrowY + 30;
-		drawText(gx, selY, "Click existing block to SELECT (yellow border):", 12, 0xFF999999);
+		drawText(gx, selY, "Click existing block to SELECT (yellow border):", 12, FlxColor.WHITE);
 
 		var sbx = gx + 20;
 		var sby = selY + 22;
@@ -372,7 +372,7 @@ class HelpSubState extends FlxSubState
 		drawRect(sfx + 119, sby, 1, 28, 0xFF50A0F0);
 		drawText(sfx + 8, sby + 7, "Normal", 11, 0xFF50A0F0);
 
-		drawText(sfx + 140, sby + 7, "<-- Drag to move", 11, 0xFF888888);
+		drawText(sfx + 140, sby + 7, "<-- Drag to move", 11, FlxColor.WHITE);
 	}
 
 	// === PAGE 3: Configure Events ===
@@ -400,10 +400,10 @@ class HelpSubState extends FlxSubState
 		for (i in 0...fields.length)
 		{
 			var fy = panelY + 14 + i * 32;
-			drawText(panelX + 12, fy, fields[i].label, 12, 0xFF888888);
+			drawText(panelX + 12, fy, fields[i].label, 12, FlxColor.WHITE);
 			drawRect(panelX + 100, fy, 100, 22, 0xFF1A1A2E);
-			drawText(panelX + 108, fy + 3, fields[i].example, 12, 0xFFEEEEEE);
-			drawText(panelX + 210, fy, fields[i].desc, 11, 0xFF666666);
+			drawText(panelX + 108, fy + 3, fields[i].example, 12, FlxColor.WHITE);
+			drawText(panelX + 210, fy, fields[i].desc, 11, FlxColor.WHITE);
 		}
 
 		var rx = gx + 340;
@@ -470,7 +470,7 @@ class HelpSubState extends FlxSubState
 		drawText(gx, gy - 18, "Ease Curves (how the value changes over time):", 13, ACCENT);
 
 		var eases = [
-			{name: "linear", color: 0xFFCCCCCC},
+			{name: "linear", color: 0xFFFFFFFF},
 			{name: "easeIn", color: 0xFF44CC44},
 			{name: "easeOut", color: 0xFF50A0F0},
 			{name: "easeInOut", color: 0xFFCC44CC},
@@ -507,7 +507,7 @@ class HelpSubState extends FlxSubState
 		}
 
 		var exY = gy + (graphH + 34) * 2 + 20;
-		drawText(gx, exY, "Example: easeOut zoom from 1.0 to 2.0 over 4 beats", 12, 0xFF999999);
+		drawText(gx, exY, "Example: easeOut zoom from 1.0 to 2.0 over 4 beats", 12, FlxColor.WHITE);
 
 		var chartX = gx;
 		var chartY = exY + 22;
@@ -521,7 +521,7 @@ class HelpSubState extends FlxSubState
 		{
 			var bx = chartX + Std.int(beat * (chartW / 4.0));
 			drawLine(bx, chartY + chartH - 5, bx, chartY + chartH - 1, 0xFF555555);
-			drawText(bx - 4, chartY + chartH + 2, Std.string(beat), 10, 0xFF888888);
+			drawText(bx - 4, chartY + chartH + 2, Std.string(beat), 10, FlxColor.WHITE);
 		}
 
 		for (x in 0...chartW)
@@ -534,9 +534,9 @@ class HelpSubState extends FlxSubState
 			drawRect(chartX + x, plotY, 1, 1, 0xFF50A0F0);
 		}
 
-		drawText(chartX + chartW + 10, chartY + 6, "2.0", 11, 0xFF888888);
-		drawText(chartX + chartW + 10, chartY + chartH - 16, "1.0", 11, 0xFF888888);
-		drawText(chartX + chartW + 8, chartY + (chartH >> 1) - 6, "val", 11, 0xFF666666);
+		drawText(chartX + chartW + 10, chartY + 6, "2.0", 11, FlxColor.WHITE);
+		drawText(chartX + chartW + 10, chartY + chartH - 16, "1.0", 11, FlxColor.WHITE);
+		drawText(chartX + chartW + 8, chartY + (chartH >> 1) - 6, "val", 11, FlxColor.WHITE);
 	}
 
 	function computeEase(name:String, t:Float):Float
@@ -598,7 +598,7 @@ class HelpSubState extends FlxSubState
 
 			drawLine(origX + bw, Std.int(by + bh / 2), rx, Std.int(by + bh / 2), 0xFF50A0F0);
 			var midX = Std.int((origX + bw + rx) / 2);
-			drawText(midX - 10, by - 14, "gap", 10, 0xFF888888);
+			drawText(midX - 10, by - 14, "gap", 10, FlxColor.WHITE);
 		}
 
 		var ey = gy + gridH + 24;
@@ -612,11 +612,11 @@ class HelpSubState extends FlxSubState
 		for (i in 0...fields.length)
 		{
 			drawRect(gx, ey + 22 + i * 22, 5, 14, 0xFF50A0F0);
-			drawText(gx + 14, ey + 22 + i * 22, fields[i], 12, 0xFFBBBBBB);
+			drawText(gx + 14, ey + 22 + i * 22, fields[i], 12, FlxColor.WHITE);
 		}
 
 		var timelineY = ey + 22 + fields.length * 22 + 20;
-		drawText(gx, timelineY, "Timeline result:", 11, 0xFF888888);
+		drawText(gx, timelineY, "Timeline result:", 11, FlxColor.WHITE);
 		var tlY = timelineY + 18;
 		drawRect(gx, tlY, gridW, 10, 0xFF333333);
 
@@ -629,7 +629,7 @@ class HelpSubState extends FlxSubState
 		for (b in 0...14)
 		{
 			var bx = gx + Std.int(b * 45);
-			drawText(bx - 2, tlY + 14, Std.string(b), 10, 0xFF666666);
+			drawText(bx - 2, tlY + 14, Std.string(b), 10, FlxColor.WHITE);
 		}
 	}
 
@@ -654,7 +654,7 @@ class HelpSubState extends FlxSubState
 			drawRect(gx, cy, 150, 24, 0xFF222233);
 			drawRect(gx, cy, 4, 24, controls[i].color);
 			drawText(gx + 12, cy + 5, controls[i].key, 12, controls[i].color);
-			drawText(gx + 166, cy + 5, controls[i].action, 12, 0xFFBBBBBB);
+			drawText(gx + 166, cy + 5, controls[i].action, 12, FlxColor.WHITE);
 		}
 
 		var playY = gy + controls.length * 32 + 24;
@@ -663,7 +663,7 @@ class HelpSubState extends FlxSubState
 		var pby = playY + 22;
 		drawRect(gx, pby, 36, 28, 0xFF44CC44);
 		drawText(gx + 12, pby + 6, ">", 16, 0xFF111111);
-		drawText(gx + 48, pby + 6, "= Play / Pause", 12, 0xFFBBBBBB);
+		drawText(gx + 48, pby + 6, "= Play / Pause", 12, FlxColor.WHITE);
 
 		var saveY = pby + 48;
 		drawText(gx, saveY, "Scroll Limits:", 13, ACCENT);
@@ -677,10 +677,10 @@ class HelpSubState extends FlxSubState
 		drawLine(slx + Std.int(slw * 0.2), sly, slx + Std.int(slw * 0.2), sly + slh, 0xFFFFCC00);
 		drawText(slx + 8, sly + 4, "Yellow zone", 11, 0xFFFFCC00);
 		drawText(slx + 8, sly + 22, "(-4 to 0)", 11, 0xFFFFCC00);
-		drawText(slx + Std.int(slw * 0.2) + 12, sly + 4, "Normal area", 11, 0xFFCCCCCC);
-		drawText(slx + Std.int(slw * 0.2) + 12, sly + 22, "(beat 0 and beyond)", 11, 0xFFCCCCCC);
+		drawText(slx + Std.int(slw * 0.2) + 12, sly + 4, "Normal area", 11, FlxColor.WHITE);
+		drawText(slx + Std.int(slw * 0.2) + 12, sly + 22, "(beat 0 and beyond)", 11, FlxColor.WHITE);
 
-		drawText(slx, sly + slh + 6, "^ Timeline auto-scrolls to follow cursor", 10, 0xFF888888);
+		drawText(slx, sly + slh + 6, "^ Timeline auto-scrolls to follow cursor", 10, FlxColor.WHITE);
 	}
 
 	// === PAGE 7: Shortcuts ===
@@ -704,8 +704,8 @@ class HelpSubState extends FlxSubState
 		{
 			var sy = gy + i * 28;
 			drawRect(gx, sy, 160, 22, 0xFF222233);
-			drawText(gx + 10, sy + 4, shortcuts[i].key, 12, 0xFFEEEEEE);
-			drawText(gx + 176, sy + 4, shortcuts[i].action, 12, 0xFFBBBBBB);
+			drawText(gx + 10, sy + 4, shortcuts[i].key, 12, FlxColor.WHITE);
+			drawText(gx + 176, sy + 4, shortcuts[i].action, 12, FlxColor.WHITE);
 		}
 
 		var flowY = gy + shortcuts.length * 28 + 30;
@@ -730,7 +730,7 @@ class HelpSubState extends FlxSubState
 			if (i < steps.length - 1)
 			{
 				var arrowX = sx + sw + 6;
-				drawText(arrowX, sy2 + 10, "->", 14, 0xFF888888);
+				drawText(arrowX, sy2 + 10, "->", 14, FlxColor.WHITE);
 			}
 			sx += sw + 36;
 		}
@@ -746,7 +746,7 @@ class HelpSubState extends FlxSubState
 		for (i in 0...tips.length)
 		{
 			drawRect(gx, tipsY + 22 + i * 22, 5, 14, 0xFF50A0F0);
-			drawText(gx + 14, tipsY + 22 + i * 22, tips[i], 12, 0xFFBBBBBB);
+			drawText(gx + 14, tipsY + 22 + i * 22, tips[i], 12, FlxColor.WHITE);
 		}
 	}
 

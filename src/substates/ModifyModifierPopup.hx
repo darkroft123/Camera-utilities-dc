@@ -88,9 +88,7 @@ class ModifyModifierPopup extends FlxSubState
 		titleText.cameras = [cam];
 		add(titleText);
 
-		var modOptions:Array<String> = [];
-		for (key in ModifierRegistry.definitions.keys())
-			modOptions.push(key);
+		var modOptions:Array<String> = ModifierRegistry.keysArray.copy();
 		if (modOptions.length == 0) modOptions = ["cameraZoom"];
 		selectedModifier = modOptions[0];
 
@@ -318,6 +316,9 @@ class ModifyModifierPopup extends FlxSubState
 			case "cameraBumpY": "Vertical camera bump that bounces back.\nExample: -50 (moves up)";
 			case "cameraBumpAngle": "Rotation bump that returns to 0.\nExample: 15 (tilts right)";
 			case "shakebumpmodifier", "shakeBump": "Curved camera bump movement based on the BarrelBlur shader (sin/cos).\nExample: 5 (strength value like in the shader)";
+			case "shakeIn": "Gradual random camera shake (use tween from 0 to 2 with duration & ease).\nExample: 2 (strong continuous shake)";
+			case "shakeOut": "Instant camera shake impact that auto-returns to 0.\nExample: 2 (strong instant shake)";
+			case "cameraAlpha": "Sets camera alpha/opacity (1.0 is visible, 0.0 is invisible).\nExample: 0 (fade out), 1 (visible)";
 			case "cameracenter": "Centers the camera between both characters.\nExample: 1 (enabled), 0 (disabled)";
 			case "followChart": "Follows the song chart focus (Boyfriend, Opponent, GF) by section.\nExample: 1 (enabled), 0 (disabled)";
 			case "turnDad": "Forces the camera to focus on the opponent.\nExample: 1 (enabled), 0 (disabled)";
@@ -325,7 +326,12 @@ class ModifyModifierPopup extends FlxSubState
 			case "trackSingDirections": "Camera pans when characters sing.\nExample: 1 (normal 50px), 2 (Codename 30px + 2° tilt)";
 			case "trackSingDirections_dad": "Camera pans when opponent sings.\nExample: 1 (normal 50px), 2 (Codename 30px + 2° tilt)";
 			case "trackSingDirections_bf": "Camera pans when player sings.\nExample: 1 (normal 50px), 2 (Codename 30px + 2° tilt)";
-			case "cameraFly": "Camera floats in an infinity loop shape.\nExample: 1 (normal intensity), 2 (fast)";
+			case "cameraFly": "Camera floats in an infinity loop shape.\nExample: 1 (normal intensity), 2 (double)";
+			case "cameraOrbit": "Camera orbits in a smooth circle.\nExample: 1 (normal radius), 2 (wide)";
+			case "cameraSpiral": "Camera spirals inward and outward continuously.\nExample: 1 (normal), 2 (wide spiral)";
+			case "cameraZigzag": "Camera moves in a sharp zigzag pattern.\nExample: 1 (normal), 2 (wide zigzag)";
+			case "cameraFloat": "Gentle vertical levitation float.\nExample: 1 (normal), 2 (strong float)";
+			case "cameraPendulum": "Swings left and right like a pendulum arc.\nExample: 1 (normal), 2 (wide swing)";
 			case "cameraPerlin": "Global Perlin shake effect (moves X, Y and Angle like the mirror shader).\nExample: 1 (normal intensity), 2 (double intensity)";
 			case "cameraPerlinSpeed": "Speed of the Perlin noise motion.\nExample: 1.5 (default), 3.0 (fast)";
 			case "cameraPerlinX": "Horizontal Perlin noise intensity.\nExample: 0.08 (UV ratio) or 100 (pixels)";

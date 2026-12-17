@@ -4,6 +4,8 @@ import flixel.FlxCamera;
 import flixel.FlxG;
 import flixel.math.FlxPoint;
 import flixel.math.FlxMath;
+import flixel.math.FlxRect;
+import camera.utilities.CameraUtilities;
 import flixel.group.FlxGroup;
 import flixel.group.FlxGroup.FlxTypedGroup;
 import flixel.FlxSprite;
@@ -16,6 +18,7 @@ import game.Character;
 import game.StageGroup;
 import game.Conductor;
 import game.StrumNote;
+import organisms.PreviewHUD;
 import utilities.NoteVariables;
 import Paths;
 import pages.ModchartEditor;
@@ -33,12 +36,30 @@ class PreviewCamera
 	public var dad:Character;
 	public var boyfriend:Boyfriend;
 	public var gf:Character;
+	public var hud:PreviewHUD;
 
 	public var modifiers:Map<String, Float> = new Map<String, Float>();
+	public var hudModifiers:Map<String, Float> = new Map<String, Float>();
+	public var hudTransformState:CameraTransformState = new CameraTransformState();
 
-	public inline function getModifier(id:String, def:Float = 0.0):Float
+	public function getModifier(id:String, def:Float = 0.0):Float
 	{
-		return modifiers.exists(id) ? modifiers.get(id) : def;
+		if (modifiers.exists(id)) return modifiers.get(id);
+		var lower = id.toLowerCase();
+		for (k => v in modifiers) {
+			if (k.toLowerCase() == lower) return v;
+		}
+		return def;
+	}
+
+	public function getHudModifier(id:String, def:Float = 0.0):Float
+	{
+		if (hudModifiers.exists(id)) return hudModifiers.get(id);
+		var lower = id.toLowerCase();
+		for (k => v in hudModifiers) {
+			if (k.toLowerCase() == lower) return v;
+		}
+		return def;
 	}
 
 	public inline function setModifier(id:String, val:Float):Void
@@ -46,7 +67,7 @@ class PreviewCamera
 		modifiers.set(id, val);
 	}
 
-	public function applyCameraData(data:camera.CameraEventData):Void
+	public function applyCameraData(data:camera.CameraEventData, ?hudData:camera.CameraEventData):Void
 	{
 		resetModifiers();
 		if (data != null) {
@@ -55,9 +76,15 @@ class PreviewCamera
 			}
 			hasTween = data.hasTween;
 		}
+		if (hudData != null) {
+			for (k => v in hudData.values) {
+				hudModifiers.set(k, v);
+			}
+			if (hudData.hasTween) hasTween = true;
+		}
 	}
 
-	public var transformState:camera.utilities.CameraUtilities.CameraTransformState = new camera.utilities.CameraUtilities.CameraTransformState();
+	public var transformState:CameraTransformState = new CameraTransformState();
 	public var hasTween:Bool = false;
 	public var lerpSpeed:Float = 0.04;
 
@@ -68,6 +95,7 @@ class PreviewCamera
 	public var unspawnIndex:Int = 0;
 	public var curScale:Float = 0.5;
 	public var lastSongPos:Float = 0.0;
+	var lastBeat:Int = -1;
 	public var firstFrame:Bool = true;
 	public var lastWasDragging:Bool = false;
 	public var loadedNotes:Array<EditorNote> = [];
@@ -127,8 +155,15 @@ class PreviewCamera
 
 		if (!char.isCharacterGroup)
 		{
-			char.mostRecentAlt = altAnim;
-			char.tryDance();
+			if (char.curAnimName().startsWith("sing"))
+			{
+				if (char.lastHit + (Conductor.stepCrochet * char.holdTime) < Conductor.songPosition)
+					char.dance(altAnim);
+			}
+			else
+			{
+				char.dance(altAnim, true);
+			}
 		}
 		else if (char.otherCharacters != null)
 		{
@@ -168,12 +203,15 @@ class PreviewCamera
 
 		gf = new Character(400, 130, PlayState.SONG.gf != null ? PlayState.SONG.gf : "gf");
 		addCharacter(gf);
+		gf.dance();
 
 		dad = new Character(100, 100, PlayState.SONG.player2);
 		addCharacter(dad);
+		dad.dance();
 
 		boyfriend = new Boyfriend(770, 450, PlayState.SONG.player1);
 		addCharacter(boyfriend);
+		boyfriend.dance();
 
 		stage.setCharOffsets(boyfriend, gf, dad);
 
@@ -226,12 +264,14 @@ class PreviewCamera
 			state.camHUD.y = initCamY;
 		}
 		
-		var initStrumScreenY:Float = Options.getData("downscroll") == true ? 720 - 100 : 100;
-		var initStrumGameY:Float = (initStrumScreenY - initCamY) / initCurScale;
 		if (state.camHUD != null)
 		{
-			state.camHUD.scroll.y = initStrumGameY - initStrumScreenY;
+			state.camHUD.scroll.y = 0;
 		}
+
+		hud = new PreviewHUD(state.camHUD, PlayState.SONG, PlayState.storyDifficultyStr, dad, boyfriend);
+		hud.visible = state.showHud;
+		state.add(hud);
 
 		// Notes
 		notes = new FlxTypedGroup<EditorNote>();
@@ -402,9 +442,7 @@ class PreviewCamera
 	public function resetModifiers():Void
 	{
 		modifiers.clear();
-		for (key in camera.ModifierRegistry.definitions.keys()) {
-			modifiers.set(key, camera.ModifierRegistry.getDefaultValue(key));
-		}
+		hudModifiers.clear();
 	}
 
 	public function resetNotes():Void
@@ -439,22 +477,23 @@ class PreviewCamera
 
 	public function repositionStrums():Void
 	{
-		var camY = ((-720 / 4) + 32) * (-((curScale - 0.5) * 2) + 1);
 		var strumScreenY:Float = Options.getData("downscroll") == true ? 720 - 100 : 100;
-		var centerY = 720 / 2;
-		var strumGameY:Float = centerY + (strumScreenY - camY - centerY) / curScale;
 		for (line in strumLines)
 			for (s in line)
 			{
-				s.y = strumGameY - (s.height / 2);
+				s.y = strumScreenY - (s.height / 2);
 				// Do not overwrite local key-count scale
 			}
+		if (hud != null) hud.repositionLayout();
 	}
 
 	function playAnimOnNote(parentChar:game.Character, note:EditorNote, singAnim:String, force:Bool = true):Void
 	{
+		parentChar.holdTimer = 0;
+		parentChar.lastHit = Conductor.songPosition;
+
 		var shouldForce = force;
-		if (note != null && note.isSustainNote)
+		if (note.isSustainNote)
 		{
 			var currentAnim = parentChar.curAnimName();
 			var pSuffix:String = Reflect.field(parentChar, "extraSuffix") ?? "";
@@ -472,9 +511,14 @@ class PreviewCamera
 			return;
 		}
 
-		var chars:Array<Int> = (note != null && note.characters != null) ? note.characters : [];
-		var charID:Int = (note != null) ? note.character : parentChar.mainCharacterID;
+		var chars:Array<Int> = note.characters ?? [];
+		var charID:Int = note.character;
+		if (charID == 0)
+			charID = parentChar.mainCharacterID;
 		var targets:Array<Int> = (chars.length <= 1) ? [charID] : chars;
+
+		if (chars.length > 1)
+			parentChar.activeCharacterID = chars.contains(parentChar.mainCharacterID) ? parentChar.mainCharacterID : chars[0];
 
 		for (i in targets)
 		{
@@ -483,17 +527,19 @@ class PreviewCamera
 				var c = parentChar.otherCharacters[i];
 				if (c != null)
 				{
-					parentChar.activeCharacterID = i;
+					if (chars.length <= 1) parentChar.activeCharacterID = i;
 					var cAnim = c.curAnimName();
 					var cSuffix:String = Reflect.field(c, "extraSuffix") ?? "";
 					var cTarget = singAnim + cSuffix;
 					var cLoop = singAnim + "-loop";
 					var cForce = force;
-					if (note != null && note.isSustainNote && (cAnim == singAnim || cAnim == cTarget || cAnim == cLoop))
+					if (note.isSustainNote && (cAnim == singAnim || cAnim == cTarget || cAnim == cLoop))
 					{
 						cForce = false;
 					}
 					c.playAnim(singAnim, cForce);
+					c.holdTimer = 0;
+					c.lastHit = Conductor.songPosition;
 				}
 			}
 		}
@@ -526,6 +572,9 @@ class PreviewCamera
 		}
 		lastWasDragging = isDraggingScrollbar;
 		lastSongPos = songPos;
+
+		if (FlxG.sound.music != null && FlxG.sound.music.playing)
+			beatHit();
 
 		// CNE-style flashSprite scaling
 		var targetScale = state.isPreviewFullscreen ? 1.0 : 0.5;
@@ -561,11 +610,25 @@ class PreviewCamera
 
 		if (state.camHUD != null)
 		{
-			state.camHUD.y = camY;
-			var strumScreenY:Float = Options.getData("downscroll") == true ? 720 - 100 : 100;
-			var centerY = 720 / 2;
-			var strumGameY:Float = centerY + (strumScreenY - camY - centerY) / curScale;
-			state.camHUD.scroll.y = strumGameY - strumScreenY;
+			CameraUtilities.applyCameraTransform(
+				state.camHUD,
+				getHudModifier,
+				FlxG.width * 0.5,
+				FlxG.height * 0.5,
+				hudTransformState,
+				elapsed, 1.0, lerpSpeed,
+				false, true,
+				dad, boyfriend, Conductor.songPosition / 1000.0
+			);
+			state.camHUD.x = (((FlxG.width - state.camHUD.width) * 0.5) + hudTransformState.lastOffsetX) * curScale;
+			state.camHUD.y = camY + (((FlxG.height - state.camHUD.height) * 0.5) + hudTransformState.lastOffsetY) * curScale;
+		}
+
+		if (hud != null)
+		{
+			hud.visible = state.showHud;
+			if (hud.visible)
+				hud.updateHUD(elapsed, songPos);
 		}
 
 		// Camera follow
@@ -620,9 +683,7 @@ class PreviewCamera
 		inline function safeFloat(arr:Array<String>, idx:Int, fallback:Float = 0):Float
 			return (arr != null && idx >= 0 && idx < arr.length) ? Std.parseFloat(arr[idx]) : fallback;
 
-		var camY = ((-720 / 4) + 32) * (-((curScale - 0.5) * 2) + 1);
-		var strumScreenY:Float = Options.getData("downscroll") == true ? 720 - 100 : 100;
-		var strumGameY:Float = (strumScreenY - camY) / curScale;
+		var strumGameY:Float = Options.getData("downscroll") == true ? 720 - 100 : 100;
 		var notesIdx:Int = (notes != null) ? state.members.indexOf(notes) : -1;
 
 		inline function addStrum(babyArrow:FlxSprite):Void
@@ -862,7 +923,7 @@ class PreviewCamera
 			curStepVal = atoms.TimeUtils.getBeatFromTime(Conductor.songPosition) * 4.0;
 		}
 
-		var targetPoint = camera.utilities.CameraUtilities.getChartCameraTarget(
+		var targetPoint = CameraUtilities.getChartCameraTarget(
 			boyfriend, dad, gf, stage, PlayState.SONG, curStepVal,
 			getModifier("followChart", 0.0),
 			getModifier("cameracenter", 1.0) >= 0.5,
@@ -873,34 +934,18 @@ class PreviewCamera
 		var targetY = targetPoint.y;
 		targetPoint.put();
 
-		var dadSing = camera.utilities.CameraUtilities.getSingOffset(dad, getModifier("trackSingDirections_dad", getModifier("trackSingDirections", 0.0)));
-		var dadSingX = dadSing.x;
-		var dadSingY = dadSing.y;
-		var dadSingAngle = dadSing.angle;
-		var bfSing = camera.utilities.CameraUtilities.getSingOffset(boyfriend, getModifier("trackSingDirections_bf", getModifier("trackSingDirections", 0.0)));
-		var targetSingOffsetX = dadSingX + bfSing.x;
-		var targetSingOffsetY = dadSingY + bfSing.y;
-		var targetSingAngle = dadSingAngle + bfSing.angle;
-
-		var cameraFly = getModifier("cameraFly", 0.0);
-		if (cameraFly > 0) {
-			var time = Conductor.songPosition / 1000.0;
-			targetX += Math.sin(time * 2) * 50 * cameraFly;
-			targetY += Math.sin(time * 4) * 25 * cameraFly;
-		}
-
 		var defaultZoom = stage != null ? stage.camZoom : 1.0;
 		var snapImmediate = !cameraInitialized;
 		cameraInitialized = true;
-		camera.utilities.CameraUtilities.applyCameraTransform(
+		CameraUtilities.applyCameraTransform(
 			previewCam,
 			function(id, def) return getModifier(id, def),
 			targetX, targetY,
-			targetSingOffsetX, targetSingOffsetY, targetSingAngle,
 			transformState,
 			elapsed, defaultZoom, lerpSpeed,
 			false,
-			snapImmediate
+			snapImmediate,
+			dad, boyfriend, Conductor.songPosition / 1000.0
 		);
 	}
 
@@ -993,7 +1038,7 @@ class PreviewCamera
 			if (songPos >= note.strumTime && !note.wasGoodHit)
 			{
 				var parentChar = note.mustPress ? boyfriend : dad;
-				var keyCount = note.mustPress ? curPlayerKeyCount : curEnemyKeyCount;
+				var keyCount = note.localKeyCount > 0 ? note.localKeyCount : (note.mustPress ? curPlayerKeyCount : curEnemyKeyCount);
 				var animIndex = Std.int(Math.abs(note.noteData)) % keyCount;
 				var singAnim:String = NoteVariables.characterAnimations[keyCount - 1][animIndex];
 
@@ -1035,35 +1080,31 @@ class PreviewCamera
 						spr.resetAnim = 0.15;
 						copyColorSwap(spr, note);
 					}
+				}
 
-					var downscroll = Options.getData("downscroll") == true;
-					if (note.frameHeight > 0 && note.frameWidth > 0)
+				var downscroll = Options.getData("downscroll") == true;
+				var targetStrumMid = coolStrum.y + (coolStrum.height / 2);
+				var needsClip = downscroll ? (note.y + note.height > targetStrumMid) : (note.y < targetStrumMid);
+				if (needsClip && note.frameHeight > 0 && note.frameWidth > 0)
+				{
+					if (note.sustainClipRect == null)
+						note.sustainClipRect = new FlxRect(0, 0, note.frameWidth, note.frameHeight);
+					else
+						note.sustainClipRect.set(0, 0, note.frameWidth, note.frameHeight);
+
+					if (downscroll)
 					{
-						if (note.sustainClipRect == null)
-							note.sustainClipRect = new flixel.math.FlxRect(0, 0, note.frameWidth, note.frameHeight);
-						else
-							note.sustainClipRect.set(0, 0, note.frameWidth, note.frameHeight);
-
-						if (downscroll)
-						{
-							note.sustainClipRect.height = (coolStrum.y + (coolStrum.height / 2) - note.y) / note.scale.y;
-							note.sustainClipRect.y = note.frameHeight - note.sustainClipRect.height;
-						}
-						else
-						{
-							note.sustainClipRect.y = (coolStrum.y + (coolStrum.height / 2) - note.y) / note.scale.y;
-							note.sustainClipRect.height -= note.sustainClipRect.y;
-						}
-						note.clipRect = note.sustainClipRect;
+						note.sustainClipRect.height = (targetStrumMid - note.y) / note.scale.y;
+						note.sustainClipRect.y = note.frameHeight - note.sustainClipRect.height;
 					}
 					else
 					{
-						note.visible = false;
-						note.kill();
-						continue;
+						note.sustainClipRect.y = (targetStrumMid - note.y) / note.scale.y;
+						note.sustainClipRect.height -= note.sustainClipRect.y;
 					}
+					note.clipRect = note.sustainClipRect;
 
-					if (note.clipRect != null && note.clipRect.height <= 0)
+					if (note.clipRect.height <= 0)
 					{
 						note.visible = false;
 						note.kill();
@@ -1121,14 +1162,23 @@ class PreviewCamera
 
 	public function beatHit():Void
 	{
+		var curBeatNow:Int = Math.floor(TimeUtils.getBeatFromTime(Conductor.songPosition));
+		if (curBeatNow == lastBeat) return;
+		lastBeat = curBeatNow;
 		if (stage != null) stage.beatHit();
+		if (hud != null && hud.visible) hud.bopIcons();
 		danceCharacter(dad, getSectionAlt(Conductor.songPosition));
 		danceCharacter(boyfriend);
-		danceCharacter(gf);
+		if (gf != null)
+		{
+			if (gf.otherCharacters == null) gf.dance();
+			else for (c in gf.otherCharacters) if (c != null) c.dance();
+		}
 	}
 	public function destroy():Void
 	{
 		if (gameplayContainer != null) gameplayContainer.destroy();
+		if (hud != null) hud.destroy();
 		if (notes != null) { notes.clear(); notes.destroy(); }
 		if (unspawnNotes != null) { unspawnNotes = null; }
 		if (loadedNotes != null) { for (n in loadedNotes) n.destroy(); loadedNotes = null; }

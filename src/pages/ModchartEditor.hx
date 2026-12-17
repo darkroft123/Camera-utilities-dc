@@ -70,7 +70,7 @@ class ModchartEditor extends MusicBeatState
 	}
 
 	#if FLX_PITCH
-	var playbackSpeed:Float = 1;
+	public var playbackSpeed:Float = 1;
 	#end
 	public var vocals:SoundGroup;
 
@@ -88,6 +88,8 @@ class ModchartEditor extends MusicBeatState
 
 	public var songPosInfo:FlxText;
 	public var songedits:FlxText;
+	public var showHud:Bool = true;
+	public var showHudCheckbox:flixel.addons.ui.FlxUICheckBox;
 
 	public var beatSnap:Int = 16;
 	public var curSection:Int = 0;
@@ -143,6 +145,9 @@ class ModchartEditor extends MusicBeatState
 	public var editTypeLabel:FlxText;
 	public var editEaseLabel:FlxText;
 	public var editRepeatCheckbox:flixel.addons.ui.FlxUICheckBox;
+	public var editApplyGameCheckbox:flixel.addons.ui.FlxUICheckBox;
+	public var editApplyHudCheckbox:flixel.addons.ui.FlxUICheckBox;
+	public var editCameraWarningText:FlxText;
 	public var editEaseTextLabel:FlxText;
 	public var editEaseTextInput:flixel.addons.ui.FlxUIInputText;
 	public var editRepeatCountStepper:flixel.addons.ui.FlxUINumericStepper;
@@ -158,6 +163,7 @@ class ModchartEditor extends MusicBeatState
 
 	public var unrolledPlacements:Array<camera.ModchartData.TimelineModifierPlacement> = [];
 	public var evaluator:camera.utilities.ModifierEvaluator;
+	public var hudEvaluator:camera.utilities.ModifierEvaluator;
 
 	public function refreshUnrolledPlacements():Void
 	{
@@ -177,7 +183,9 @@ class ModchartEditor extends MusicBeatState
 						duration: pl.duration,
 						ease: pl.ease,
 						beat: pl.beat + (j * rGap),
-						repeat: (pl.repeat != null) ? [pl.repeat[0], pl.repeat[1], pl.repeat[2]] : null
+						repeat: (pl.repeat != null) ? [pl.repeat[0], pl.repeat[1], pl.repeat[2]] : null,
+						applyGame: pl.applyGame,
+						applyHud: pl.applyHud
 					};
 					unrolledPlacements.push(duplicated);
 				}
@@ -186,9 +194,14 @@ class ModchartEditor extends MusicBeatState
 		unrolledPlacements.sort(function(a, b) return (a.beat < b.beat) ? -1 : ((a.beat > b.beat) ? 1 : 0));
 		
 		if (evaluator == null) {
-			evaluator = new camera.utilities.ModifierEvaluator(loadedModifiers, unrolledPlacements, songStartData);
+			evaluator = new camera.utilities.ModifierEvaluator(loadedModifiers, unrolledPlacements, songStartData, "game");
 		} else {
-			evaluator.refresh(loadedModifiers, unrolledPlacements, songStartData);
+			evaluator.refresh(loadedModifiers, unrolledPlacements, songStartData, "game");
+		}
+		if (hudEvaluator == null) {
+			hudEvaluator = new camera.utilities.ModifierEvaluator(loadedModifiers, unrolledPlacements, songStartData, "hud");
+		} else {
+			hudEvaluator.refresh(loadedModifiers, unrolledPlacements, songStartData, "hud");
 		}
 	}
 
@@ -273,14 +286,14 @@ class ModchartEditor extends MusicBeatState
 		add(timelineWindowBg);
 
 		timelineWindowTitle = new FlxText(8, EditorLayout.timelineWindowY + 5, 200, "TIMELINE", 16);
-		timelineWindowTitle.setFormat(Paths.font("vcr.ttf"), 16, 0xFFCCCCCC);
+		timelineWindowTitle.setFormat(Paths.font("vcr.ttf"), 16, FlxColor.WHITE);
 		timelineWindowTitle.scrollFactor.set(0, 1);
 		timelineWindowTitle.cameras = [camEditor];
 		add(timelineWindowTitle);
 
 		var songStartX = Std.int(EditorLayout.LIST_COL_W + (EditorLayout.SEP_W * 2) + 10);
 		songStartLabel = new FlxText(songStartX, EditorLayout.timelineWindowY + 7, 85, "Song Start:", 12);
-		songStartLabel.setFormat(Paths.font("vcr.ttf"), 12, 0xFFCCCCCC);
+		songStartLabel.setFormat(Paths.font("vcr.ttf"), 12, FlxColor.WHITE);
 		songStartLabel.scrollFactor.set(0, 0);
 		songStartLabel.cameras = [camEditorTop];
 		add(songStartLabel);
@@ -385,7 +398,38 @@ class ModchartEditor extends MusicBeatState
 
 
 		var rx1 = editPanelOffsetX + 205;
-		editRepeatCheckbox = new flixel.addons.ui.FlxUICheckBox(rx1, eScreenY + editPanelOffsetY_Base, null, null, "Repeat", 60);
+		function updateCameraTargetWarning():Void {
+			if (editCameraWarningText != null && editApplyGameCheckbox != null && editApplyHudCheckbox != null) {
+				var anyVisible = (editApplyGameCheckbox.visible || editApplyHudCheckbox.visible);
+				editCameraWarningText.visible = anyVisible && !editApplyGameCheckbox.checked && !editApplyHudCheckbox.checked;
+			}
+		}
+		function onCameraTargetChanged():Void {
+			updateCameraTargetWarning();
+			if (selectedPlacement == null) return;
+			selectedPlacement.applyGame = (editApplyGameCheckbox != null && !editApplyGameCheckbox.checked) ? false : null;
+			selectedPlacement.applyHud = (editApplyHudCheckbox != null && editApplyHudCheckbox.checked);
+			hasUnsavedChanges = true;
+			refreshUnrolledPlacements();
+			evaluateAllCameraData(curDecStep);
+			if (modifierTimeline != null) modifierTimeline.loadPlacements();
+		}
+
+		editApplyGameCheckbox = new flixel.addons.ui.FlxUICheckBox(rx1, eScreenY + editPanelOffsetY_Base - 30, null, null, "Apply camGame", 85);
+		editApplyGameCheckbox.checked = true;
+		editApplyGameCheckbox.scrollFactor.set();
+		editApplyGameCheckbox.cameras = [eCam];
+		add(editApplyGameCheckbox);
+		editApplyGameCheckbox.callback = onCameraTargetChanged;
+
+		editApplyHudCheckbox = new flixel.addons.ui.FlxUICheckBox(rx1, eScreenY + editPanelOffsetY_Base - 12, null, null, "Apply camHUD", 85);
+		editApplyHudCheckbox.checked = false;
+		editApplyHudCheckbox.scrollFactor.set();
+		editApplyHudCheckbox.cameras = [eCam];
+		add(editApplyHudCheckbox);
+		editApplyHudCheckbox.callback = onCameraTargetChanged;
+
+		editRepeatCheckbox = new flixel.addons.ui.FlxUICheckBox(rx1, eScreenY + editPanelOffsetY_Base + 8, null, null, "Repeat", 60);
 		editRepeatCheckbox.scrollFactor.set();
 		editRepeatCheckbox.cameras = [eCam];
 		add(editRepeatCheckbox);
@@ -400,6 +444,8 @@ class ModchartEditor extends MusicBeatState
 			} else {
 				selectedPlacement.repeat = null;
 			}
+			selectedPlacement.applyGame = (editApplyGameCheckbox != null && !editApplyGameCheckbox.checked) ? false : null;
+			selectedPlacement.applyHud = (editApplyHudCheckbox != null && editApplyHudCheckbox.checked);
 			hasUnsavedChanges = true;
 			refreshUnrolledPlacements();
 			evaluateAllCameraData(curDecStep);
@@ -407,32 +453,39 @@ class ModchartEditor extends MusicBeatState
 		};
 
 		var rx3 = editPanelOffsetX + 205;
-		editRepeatCountLabel = new FlxText(rx3, eScreenY + editPanelOffsetY_Base + 27, 150, "Repeat count:", 10);
+		editRepeatCountLabel = new FlxText(rx3, eScreenY + editPanelOffsetY_Base + 33, 150, "Repeat count:", 10);
 		editRepeatCountLabel.scrollFactor.set();
 		editRepeatCountLabel.cameras = [eCam];
 		editRepeatCountLabel.color = 0xFFAAAAAA;
 		add(editRepeatCountLabel);
 
 		editRepeatCountInput = new flixel.addons.ui.FlxUIInputText(0, 0, 45, "1", 12, FlxColor.WHITE, FlxColor.fromRGB(30, 30, 40));
-		editRepeatCountStepper = new flixel.addons.ui.FlxUINumericStepper(rx3, eScreenY + editPanelOffsetY_Base + 40, 1, 1, 1, 999, 0, flixel.addons.ui.FlxUINumericStepper.STACK_HORIZONTAL, editRepeatCountInput);
+		editRepeatCountStepper = new flixel.addons.ui.FlxUINumericStepper(rx3, eScreenY + editPanelOffsetY_Base + 46, 1, 1, 1, 999, 0, flixel.addons.ui.FlxUINumericStepper.STACK_HORIZONTAL, editRepeatCountInput);
 		editRepeatCountStepper.name = "repeat_count";
 		editRepeatCountStepper.scrollFactor.set();
 		editRepeatCountStepper.cameras = [eCam];
 		add(editRepeatCountStepper);
 
 		var rx5 = editPanelOffsetX + 205;
-		editRepeatGapLabel = new FlxText(rx5, eScreenY + editPanelOffsetY_Base + 68, 150, "Beats between repeats:", 10);
+		editRepeatGapLabel = new FlxText(rx5, eScreenY + editPanelOffsetY_Base + 74, 150, "Beats between repeats:", 10);
 		editRepeatGapLabel.scrollFactor.set();
 		editRepeatGapLabel.cameras = [eCam];
 		editRepeatGapLabel.color = 0xFFAAAAAA;
 		add(editRepeatGapLabel);
 
 		editRepeatGapInput = new flixel.addons.ui.FlxUIInputText(0, 0, 40, "1.0", 12, FlxColor.WHITE, FlxColor.fromRGB(30, 30, 40));
-		editRepeatGapStepper = new flixel.addons.ui.FlxUINumericStepper(rx5, eScreenY + editPanelOffsetY_Base + 82, 0.25, 1.0, 0.25, 999, 2, flixel.addons.ui.FlxUINumericStepper.STACK_HORIZONTAL, editRepeatGapInput);
+		editRepeatGapStepper = new flixel.addons.ui.FlxUINumericStepper(rx5, eScreenY + editPanelOffsetY_Base + 88, 0.25, 1.0, 0.25, 999, 2, flixel.addons.ui.FlxUINumericStepper.STACK_HORIZONTAL, editRepeatGapInput);
 		editRepeatGapStepper.name = "repeat_gap";
 		editRepeatGapStepper.scrollFactor.set();
 		editRepeatGapStepper.cameras = [eCam];
 		add(editRepeatGapStepper);
+
+		editCameraWarningText = new FlxText(editPanelOffsetX, eScreenY + editPanelOffsetY_Base + 180, EditorLayout.EDIT_COL_W - 20, "Warning: No camera selected (effect won't be visible).", 11);
+		editCameraWarningText.setFormat(Paths.font("vcr.ttf"), 11, 0xFFFFBB33, "left");
+		editCameraWarningText.scrollFactor.set();
+		editCameraWarningText.cameras = [eCam];
+		editCameraWarningText.visible = false;
+		add(editCameraWarningText);
 
 		saveEditBtn = new flixel.addons.ui.FlxUIButton(editPanelOffsetX, eScreenY + editPanelOffsetY_Base + 180, "Save", function() {
 			if (selectedPlacement != null) {
@@ -452,6 +505,8 @@ class ModchartEditor extends MusicBeatState
 			} else {
 				selectedPlacement.repeat = null;
 			}
+			selectedPlacement.applyGame = (editApplyGameCheckbox != null && !editApplyGameCheckbox.checked) ? false : null;
+			selectedPlacement.applyHud = (editApplyHudCheckbox != null && editApplyHudCheckbox.checked);
 
 				refreshUnrolledPlacements();
 				evaluateAllCameraData(curDecStep);
@@ -478,7 +533,7 @@ class ModchartEditor extends MusicBeatState
 		deleteEditBtn.cameras = [eCam]; add(deleteEditBtn);
 
 		var songModOptions = [];
-		for (key in ModifierRegistry.definitions.keys()) songModOptions.push(key);
+		for (key in ModifierRegistry.keysArray) songModOptions.push(key);
 		if (songModOptions.length == 0) songModOptions = ["cameraZoom"];
 		editSongModDropdown = new flixel.addons.ui.FlxUIDropDownMenu(editPanelOffsetX + 65, eScreenY + editPanelOffsetY_Base + 120, flixel.addons.ui.FlxUIDropDownMenu.makeStrIdLabelArray(songModOptions), function(id:String) {});
 		editSongModDropdown.selectedLabel = "cameracenter";
@@ -634,6 +689,13 @@ class ModchartEditor extends MusicBeatState
 		songInfo.create(this);
 		songPosInfo.cameras = [camEditorTop];
 		songedits.cameras = [camEditorTop];
+
+		showHudCheckbox = new flixel.addons.ui.FlxUICheckBox(FlxG.width - 135, songedits.y + 58, null, null, "Show HUD", 85);
+		showHudCheckbox.checked = showHud;
+		showHudCheckbox.callback = function() showHud = showHudCheckbox.checked;
+		showHudCheckbox.scrollFactor.set(0, 0);
+		showHudCheckbox.cameras = [camEditorTop];
+		add(showHudCheckbox);
 
 		audio = new AudioController(this);
 		audio.create(this);
@@ -1023,11 +1085,14 @@ class ModchartEditor extends MusicBeatState
 		saveEditBtn.y = baseY + 210;
 		deleteEditBtn.y = baseY + 210;
 		
-		if (editRepeatCheckbox != null) editRepeatCheckbox.y = baseY;
-		if (editRepeatCountLabel != null) editRepeatCountLabel.y = baseY + 27;
-		if (editRepeatCountStepper != null) editRepeatCountStepper.y = baseY + 40;
-		if (editRepeatGapLabel != null) editRepeatGapLabel.y = baseY + 68;
-		if (editRepeatGapStepper != null) editRepeatGapStepper.y = baseY + 82;
+		if (editApplyGameCheckbox != null) editApplyGameCheckbox.y = baseY - 30;
+		if (editApplyHudCheckbox != null) editApplyHudCheckbox.y = baseY - 12;
+		if (editRepeatCheckbox != null) editRepeatCheckbox.y = baseY + 8;
+		if (editRepeatCountLabel != null) editRepeatCountLabel.y = baseY + 33;
+		if (editRepeatCountStepper != null) editRepeatCountStepper.y = baseY + 46;
+		if (editRepeatGapLabel != null) editRepeatGapLabel.y = baseY + 74;
+		if (editRepeatGapStepper != null) editRepeatGapStepper.y = baseY + 88;
+		if (editCameraWarningText != null) editCameraWarningText.y = baseY + 180;
 	}
 
 	override function update(elapsed:Float)
@@ -1378,7 +1443,9 @@ class ModchartEditor extends MusicBeatState
 										modifierRef: modRef,
 										ease: editEaseDropdown.selectedId,
 										value: parsedVal,
-										repeat: newRepeat
+										repeat: newRepeat,
+										applyGame: (editApplyGameCheckbox != null && !editApplyGameCheckbox.checked) ? false : null,
+										applyHud: (editApplyHudCheckbox != null && editApplyHudCheckbox.checked) ? true : false
 									};
 									timelinePlacements.push(newPlacement);
 									hasUnsavedChanges = true;
@@ -1617,9 +1684,13 @@ class ModchartEditor extends MusicBeatState
 				if (editRepeatGapStepper != null) editRepeatGapStepper.value = 1.0;
 			}
 			
+			if (editApplyGameCheckbox != null) editApplyGameCheckbox.checked = (selectedPlacement.applyGame != false);
+			if (editApplyHudCheckbox != null) editApplyHudCheckbox.checked = (selectedPlacement.applyHud == true);
 			setEditionUIVisible(true);
 		} else if (activeModifierType != "") {
 			editionPanelText.text = "Click the timeline grid to place:\n" + activeModifierType;
+			if (editApplyGameCheckbox != null) editApplyGameCheckbox.checked = true;
+			if (editApplyHudCheckbox != null) editApplyHudCheckbox.checked = false;
 			setEditionUIVisible(true);
 		} else {
 			editionPanelText.text = "No event selected.\n\nClick a modifier on the left\nto select it, then click\nthe grid to place it.";
@@ -1642,11 +1713,18 @@ class ModchartEditor extends MusicBeatState
 		if (editEaseTextInput != null) editEaseTextInput.visible = v && !isSet;
 		if (editEaseTextLabel != null) editEaseTextLabel.visible = v && !isSet;
 		
+		if (editApplyGameCheckbox != null) editApplyGameCheckbox.visible = v;
+		if (editApplyHudCheckbox != null) editApplyHudCheckbox.visible = v;
 		if (editRepeatCheckbox != null) editRepeatCheckbox.visible = v;
 		if (editRepeatCountStepper != null) editRepeatCountStepper.visible = v;
 		if (editRepeatCountLabel != null) editRepeatCountLabel.visible = v;
 		if (editRepeatGapStepper != null) editRepeatGapStepper.visible = v;
 		if (editRepeatGapLabel != null) editRepeatGapLabel.visible = v;
+		if (editCameraWarningText != null) {
+			var gOff = (editApplyGameCheckbox != null && !editApplyGameCheckbox.checked);
+			var hOff = (editApplyHudCheckbox != null && !editApplyHudCheckbox.checked);
+			editCameraWarningText.visible = v && gOff && hOff;
+		}
 
 		if (editSongModLabel != null) editSongModLabel.visible = false;
 		if (editSongModDropdown != null) editSongModDropdown.visible = false;
@@ -1798,15 +1876,16 @@ class ModchartEditor extends MusicBeatState
 		// time through ModifierRegistry, which made the per-frame cost scale
 		// with the number of events (and doubled the work).
 		var data = (evaluator != null) ? evaluator.evaluateAllCameraData(step) : null;
+		var hudData = (hudEvaluator != null) ? hudEvaluator.evaluateAllCameraData(step) : null;
 
-		if (data == null)
+		if (data == null && hudData == null)
 		{
 			if (editorPreview != null) editorPreview.resetModifiers();
 			return;
 		}
 
 		if (editorPreview != null) {
-			editorPreview.applyCameraData(data);
+			editorPreview.applyCameraData(data, hudData);
 		}
 	}
 
@@ -1954,7 +2033,9 @@ class ModchartEditor extends MusicBeatState
 						duration: ssDur,
 						ease: ss.ease,
 						beat: ssBeat,
-						repeat: null
+						repeat: null,
+						applyGame: ss.applyGame,
+						applyHud: ss.applyHud
 					});
 				}
 			}
@@ -2055,6 +2136,8 @@ class ModchartEditor extends MusicBeatState
 					cleanSongStart = { modifierRef: p.modifierRef, value: p.value, type: p.type };
 					if (p.duration != null) Reflect.setField(cleanSongStart, "duration", p.duration);
 					if (p.ease != null) Reflect.setField(cleanSongStart, "ease", p.ease);
+					Reflect.setField(cleanSongStart, "applyHud", p.applyHud == true);
+					if (p.applyGame == false) Reflect.setField(cleanSongStart, "applyGame", false);
 				}
 
 			}
@@ -2062,6 +2145,8 @@ class ModchartEditor extends MusicBeatState
 			if (p.duration != null) Reflect.setField(cleanP, "duration", p.duration);
 			if (p.ease != null) Reflect.setField(cleanP, "ease", p.ease);
 			if (p.repeat != null) Reflect.setField(cleanP, "repeat", p.repeat);
+			Reflect.setField(cleanP, "applyHud", p.applyHud == true);
+			if (p.applyGame == false) Reflect.setField(cleanP, "applyGame", false);
 			cleanPlacements.push(cleanP);
 		}
 

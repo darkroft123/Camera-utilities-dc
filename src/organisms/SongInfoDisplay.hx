@@ -23,14 +23,14 @@ class SongInfoDisplay
 		// CNE position: right-aligned, at top, 400px wide
 		var infoX = FlxG.width - 30 - 400;
 		owner.songPosInfo = new FlxText(infoX, 35, 400,
-			"00:00\nCurStep: 0\nCurDecStep: 0\nCurBeat: 0\nCurDecBeat: 0\nSnap: 16\nSection: 0\nBPM: 0", 38);
+			"00:00\nCurStep: 0\nCurDecStep: 0\nCurBeat: 0\nCurDecBeat: 0\nSnap: 16\nSection: 0\nBPM: 0\nSong Multiplier: 1x\nAutoSave: true", 38);
 		owner.songPosInfo.setFormat(Paths.font("vcr.ttf"), 20, FlxColor.WHITE, "right");
 		owner.songPosInfo.borderStyle = OUTLINE;
 		owner.songPosInfo.borderColor = 0x88000000;
 		owner.songPosInfo.scrollFactor.set(0, 0);
 		owner.add(owner.songPosInfo);
 
-		owner.songedits = new FlxText(infoX, owner.songPosInfo.y + 200, 400, "SongName: N/A\nDificulty: NONE", 38);
+		owner.songedits = new FlxText(infoX, owner.songPosInfo.y + 230, 400, "SongName: N/A\nDificulty: NONE", 38);
 		owner.songedits.setFormat(Paths.font("vcr.ttf"), 20, FlxColor.WHITE, "right");
 		owner.songedits.borderStyle = OUTLINE;
 		owner.songedits.borderColor = 0x88000000;
@@ -45,6 +45,7 @@ class SongInfoDisplay
 		_updateTimer = 0;
 
 		var songLength = FlxG.sound.music != null ? FlxG.sound.music.length : 0;
+		var speed:Float = #if FLX_PITCH owner.playbackSpeed #else 1.0 #end;
 		var newInfoText =
 			TimeUtils.timeToStr(Conductor.songPosition) + '/' + TimeUtils.timeToStr(songLength)
 			+ '\nCurStep: ' + owner.curStep
@@ -54,6 +55,7 @@ class SongInfoDisplay
 			+ '\nSnap: ' + owner.beatSnap
 			+ '\nSection: ' + owner.curSection
 			+ '\nBPM: ' + Conductor.bpm
+			+ '\nSong Multiplier: ' + FlxMath.roundDecimal(speed, 2) + 'x'
 			+ '\nAutoSave: ' + owner.autoSaveEnabled;
 
 		if (newInfoText != _lastSongPosText)

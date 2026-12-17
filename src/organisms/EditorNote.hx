@@ -53,7 +53,7 @@ class EditorNote extends FlxSprite
 
 	var ui_settings:Array<String>;
 	var mania_size:Array<String>;
-	var localKeyCount:Int;
+	public var localKeyCount:Int;
 
 	public function new(strumTime:Float, noteData:Int, ?sustainNote:Bool = false, ?arrowType:String = "default",
 			?mustPress:Bool = false, ?ui_settings:Array<String>, ?mania_size:Array<String>, ?keyCount:Int,

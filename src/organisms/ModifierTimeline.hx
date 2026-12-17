@@ -449,8 +449,11 @@ class ModifierTimeline extends FlxGroup
 	{
 		if (eventFlags == null) return;
 
-		// Bump the flags out of the way whenever a substate/menu is open.
-		var blocked:Bool = (state.subState != null);
+		var scrollY:Float = (state.camEditor != null) ? state.camEditor.scroll.y : 0.0;
+		var showTimelineBar:Bool = (scrollY > -355);
+
+		// Hide the flags whenever a substate/menu is open or the timeline slid off-screen (fullscreen).
+		var blocked:Bool = (state.subState != null) || !showTimelineBar;
 		if (eventTooltip != null) eventTooltip.visible = false;
 		if (blocked)
 		{
@@ -460,7 +463,7 @@ class ModifierTimeline extends FlxGroup
 
 		var mouseX = FlxG.mouse.x;
 		var mouseY = FlxG.mouse.y;
-		var stripTop = EditorLayout.timelineWindowY;
+		var stripTop = EditorLayout.timelineWindowY - scrollY;
 		var stripBottom = stripTop + EditorLayout.TOPBAR_HEIGHT;
 
 		var hovered:EventFlag = null;
@@ -480,7 +483,7 @@ class ModifierTimeline extends FlxGroup
 			var fx = EditorLayout.GRID_COL_X + (beat * zoomX - scrollX);
 			flag.x = fx;
 			flag.y = stripTop + 3;
-			flag.visible = (fx + flag.width > EditorLayout.GRID_COL_X && fx < FlxG.width);
+			flag.visible = (fx + flag.width > EditorLayout.GRID_COL_X && fx < FlxG.width && flag.y < FlxG.height);
 
 			if (flag.visible && mouseX >= flag.x && mouseX <= flag.x + flag.width
 				&& mouseY >= stripTop && mouseY <= stripBottom)

@@ -31,13 +31,17 @@ class PerlinNoise
 
 	public function perlin(x:Float, y:Float, z:Float):Float
 	{
-		var xi:Int = Math.floor(x) & 255;
-		var yi:Int = Math.floor(y) & 255;
-		var zi:Int = Math.floor(z) & 255;
+		var fx:Int = Math.floor(x);
+		var fy:Int = Math.floor(y);
+		var fz:Int = Math.floor(z);
 
-		var xf:Float = x - Math.floor(x);
-		var yf:Float = y - Math.floor(y);
-		var zf:Float = z - Math.floor(z);
+		var xi:Int = fx & 255;
+		var yi:Int = fy & 255;
+		var zi:Int = fz & 255;
+
+		var xf:Float = x - fx;
+		var yf:Float = y - fy;
+		var zf:Float = z - fz;
 
 		var u:Float = fade(xf);
 		var v:Float = fade(yf);
